@@ -14,6 +14,8 @@ export interface FlightRecord {
   departureUtc: number
   arrivalUtc: number
   blockTimeS: number
+  /** Study time (takeoff roll → end of landing). Older records lack it. */
+  studyS?: number
   airTimeS: number
   distanceKm: number
   pathKm: number
@@ -48,6 +50,7 @@ export interface Statistics {
   totalKm: number
   totalBlockS: number
   totalAirS: number
+  totalStudyS: number
   countries: { code: string; name: string; visits: number }[]
   airports: { iata: string; name: string; city: string; visits: number }[]
   aircraft: { id: AircraftId; count: number }[]
@@ -62,12 +65,14 @@ export function computeStatistics(flights: FlightRecord[]): Statistics {
   let totalKm = 0
   let totalBlockS = 0
   let totalAirS = 0
+  let totalStudyS = 0
   let longest: FlightRecord | null = null
   let shortest: FlightRecord | null = null
   for (const f of flights) {
     totalKm += f.distanceKm
     totalBlockS += f.blockTimeS
     totalAirS += f.airTimeS
+    totalStudyS += f.studyS ?? f.airTimeS
     if (!longest || f.distanceKm > longest.distanceKm) longest = f
     if (!shortest || f.distanceKm < shortest.distanceKm) shortest = f
     aircraft.set(f.aircraftId, (aircraft.get(f.aircraftId) ?? 0) + 1)
@@ -85,6 +90,7 @@ export function computeStatistics(flights: FlightRecord[]): Statistics {
     totalKm,
     totalBlockS,
     totalAirS,
+    totalStudyS,
     countries: [...countries.values()].sort((a, b) => b.visits - a.visits),
     airports: [...airports.values()].sort((a, b) => b.visits - a.visits),
     aircraft: [...aircraft.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count),

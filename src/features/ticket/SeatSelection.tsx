@@ -6,30 +6,40 @@ import { AIRCRAFT, CABIN_NAMES, CABIN_SHORT } from '../../data/aircraft'
 import { buildSeatMap, type Seat, type SeatRow } from '../../data/seatMap'
 import { Badge, Button, Panel, Segmented, cx } from '../../components/ui'
 import { Icon } from '../../components/Icon'
-import { StepHeader } from './CheckInSystem'
+import { useProfile } from '../../store/profileStore'
+import { StepHeader } from './StepHeader'
+
+function ageOn(birth: string) {
+  const [by, bm, bd] = birth.split('-').map(Number)
+  const n = new Date()
+  let age = n.getFullYear() - by
+  if (n.getMonth() + 1 < bm || (n.getMonth() + 1 === bm && n.getDate() < bd)) age--
+  return age
+}
 
 const POS_LABEL = { window: 'Fenster', middle: 'Mitte', aisle: 'Gang' }
 
 export function SeatSelection({ onDone }: { onDone: () => void }) {
   const plan = useApp((s) => s.plan)!
-  const passenger = useApp((s) => s.passenger)!
+  const cabin = useApp((s) => s.cabin)
+  const setCabin = useApp((s) => s.setCabin)
+  const profile = useProfile((s) => s.profile)
   const current = useApp((s) => s.seat)
   const setSeat = useApp((s) => s.setSeat)
   const spec = AIRCRAFT[plan.aircraftId]
   const rows = useMemo(() => buildSeatMap(plan.aircraftId, plan.id), [plan.aircraftId, plan.id])
   const hasUpper = rows.some((r) => r.deck === 'upper')
-  const myCabinDeck = rows.find((r) => r.cabin === passenger.cabin)?.deck ?? 'main'
+  const myCabinDeck = rows.find((r) => r.cabin === cabin)?.deck ?? 'main'
   const [deck, setDeck] = useState<'main' | 'upper'>(current?.deck ?? myCabinDeck)
   const [selected, setSelected] = useState<string | null>(current?.id ?? null)
   const [pref, setPref] = useState<'any' | 'window' | 'aisle'>('any')
   const [msg, setMsg] = useState<string | null>(null)
-  const isChild = passenger.type === 'CHD'
+  const isChild = !!profile && ageOn(profile.birthDate) < 12
 
   const allSeats = useMemo(() => rows.flatMap((r) => r.seats), [rows])
   const sel = allSeats.find((s) => s.id === selected) ?? null
   const blockedReason = (s: Seat) => {
     if (s.occupied) return 'Dieser Platz ist bereits belegt.'
-    if (s.cabin !== passenger.cabin) return `Dieser Platz gehört zur ${CABIN_NAMES[s.cabin]} – gebucht ist ${CABIN_NAMES[passenger.cabin]}.`
     if (isChild && rows.find((r) => r.row === s.row)?.exit) return 'Notausgangsreihen dürfen nur von Erwachsenen belegt werden.'
     return null
   }
@@ -37,7 +47,7 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
 
   const autoPick = (p: 'window' | 'aisle') => {
     setPref(p)
-    const candidates = free.filter((s) => s.position === p)
+    const candidates = free.filter((s) => s.position === p && s.cabin === cabin)
     const pick = candidates.sort((a, b) => Number(b.extraLegroom) - Number(a.extraLegroom) || a.row - b.row)[0]
     if (pick) {
       setSelected(pick.id)
@@ -64,6 +74,7 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
     void _o
     void _c
     void _cat
+    setCabin(sel.cabin)
     setSeat(assignment)
     onDone()
   }
@@ -71,8 +82,8 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <Panel className="p-4 sm:p-6">
-        <StepHeader eyebrow="Schritt 2 von 5" title="Sitzplatzreservierung">
-          {spec.name} · {CABIN_NAMES[passenger.cabin]}. Wähle einen freien Platz in deiner Kabine.
+        <StepHeader eyebrow="Schritt 2" title="Wähle deinen Sitzplatz">
+          {spec.name} · Tippe auf einen freien Platz – die Klasse ergibt sich aus der Reihe ({sel ? CABIN_NAMES[sel.cabin] : CABIN_NAMES[cabin]}).
         </StepHeader>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Button size="sm" variant={pref === 'window' ? 'primary' : 'secondary'} onClick={() => autoPick('window')}>
@@ -99,9 +110,10 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
           if (reason) setMsg(reason)
           else {
             setSelected(s.id)
+            if (s.cabin !== cabin) setCabin(s.cabin)
             setMsg(null)
           }
-        }} myCabin={passenger.cabin} />
+        }} myCabin={sel?.cabin ?? cabin} />
         <Legend />
       </Panel>
 
@@ -138,7 +150,7 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
             <Info label="Gang" value={String(counts.aisle)} />
           </div>
           <Button size="lg" className="mt-5 w-full" iconRight="check" disabled={!sel} onClick={confirm}>
-            Sitzplatz bestätigen
+            Sitzplatz bestätigen & Ticket ausstellen
           </Button>
         </Panel>
       </div>
@@ -203,7 +215,6 @@ function SeatMapView({
                       const s = r.seats[idx++]
                       const blocked = isBlocked(s)
                       const isSel = s.id === selected
-                      const other = s.cabin !== myCabin
                       return (
                         <button
                           key={s.id}
@@ -220,9 +231,7 @@ function SeatMapView({
                               ? 'scale-110 border-white bg-accent text-ink-950 shadow-[0_0_18px_rgba(94,168,255,0.9)]'
                               : s.occupied
                                 ? 'cursor-not-allowed border-transparent bg-white/[0.06] text-transparent'
-                                : other
-                                  ? 'cursor-not-allowed border-line bg-transparent text-fg-dim/40'
-                                  : blocked
+                                : blocked
                                     ? 'cursor-not-allowed border-warn/30 bg-warn/[0.06] text-warn/50'
                                     : s.extraLegroom
                                       ? 'border-ok/50 bg-ok/10 text-ok hover:bg-ok/25'
@@ -252,7 +261,6 @@ function Legend() {
     ['border-ok/50 bg-ok/10', 'Extra Beinfreiheit'],
     ['border-white bg-accent', 'Ausgewählt'],
     ['border-transparent bg-white/[0.06]', 'Belegt'],
-    ['border-line bg-transparent', 'Andere Klasse'],
   ]
   return (
     <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[11.5px] text-fg-muted">

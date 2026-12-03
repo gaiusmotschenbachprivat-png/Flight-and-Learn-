@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { useApp } from '../../store/appStore'
 import { useActiveEngine } from '../../store/simulation'
 import { useHistory } from '../../store/historyStore'
+import { useProfile } from '../../store/profileStore'
 import { AIRCRAFT, CABIN_NAMES } from '../../data/aircraft'
 import { NM } from '../../lib/geo'
 import { dayShift, formatDuration, formatLocalDate, formatLocalTime } from '../../lib/time'
@@ -13,7 +14,7 @@ import { VerticalProfile } from '../flight/VerticalProfile'
 
 export function FlightSummary() {
   const engine = useActiveEngine()
-  const passenger = useApp((s) => s.passenger)
+  const passenger = useProfile((s) => s.profile)
   const seat = useApp((s) => s.seat)
   const newJourney = useApp((s) => s.newJourney)
   const go = useApp((s) => s.go)
@@ -23,7 +24,7 @@ export function FlightSummary() {
   const { plan, route, profile, spec } = engine
   const s = engine.summary
   const end = engine.sample(engine.totalTime)
-  const shift = dayShift(plan.departureUtc, plan.origin.timezone, s.arrivalUtc, plan.destination.timezone)
+  const shift = dayShift(plan.departureUtc, plan.origin.timezone, s.landingUtc, plan.destination.timezone)
   const td = Math.abs(profile.touchdownVsFpm)
   const rating = td < 150 ? 'Butterweich' : td < 240 ? 'Sanft' : 'Bestimmt'
 
@@ -35,7 +36,7 @@ export function FlightSummary() {
             <div className="p-5 sm:p-7">
               <div className="flex items-center gap-2">
                 <Badge tone="ok">
-                  <Icon name="check" size={11} strokeWidth={3} /> Flug abgeschlossen
+                  <Icon name="check" size={11} strokeWidth={3} /> Lernflug abgeschlossen
                 </Badge>
                 <Badge tone="accent">{plan.flightNumber}</Badge>
               </div>
@@ -48,18 +49,18 @@ export function FlightSummary() {
                 {seat && ` · Sitz ${seat.id} (${CABIN_NAMES[seat.cabin]})`}
               </p>
               <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3">
-                <Stat label="Abflug" value={formatLocalTime(plan.departureUtc, plan.origin.timezone)} sub={`${plan.origin.iata} · Gate ${plan.gate} · RWY ${route.depRunway.ident}`} />
+                <Stat label="Start" value={formatLocalTime(s.takeoffUtc, plan.origin.timezone)} sub={`${plan.origin.iata} · RWY ${route.depRunway.ident}`} />
                 <Stat
-                  label="Ankunft"
+                  label="Landung"
                   value={
                     <>
-                      {formatLocalTime(s.arrivalUtc, plan.destination.timezone)}
+                      {formatLocalTime(s.landingUtc, plan.destination.timezone)}
                       {shift !== 0 && <sup className="ml-0.5 text-[11px] text-warn">{shift > 0 ? `+${shift}` : shift}</sup>}
                     </>
                   }
-                  sub={`${plan.destination.iata} · Gate ${plan.arrivalGate} · RWY ${route.arrRunway.ident}`}
+                  sub={`${plan.destination.iata} · RWY ${route.arrRunway.ident}`}
                 />
-                <Stat label="Blockzeit" value={formatDuration(s.blockTime)} sub={`Flugzeit ${formatDuration(s.airTime)}`} />
+                <Stat label="Lernzeit" value={formatDuration(s.studyTime)} sub="Startlauf bis Landung" />
                 <Stat label="Distanz" value={Math.round(s.gcKm).toLocaleString('de-DE')} unit="km" sub={`${Math.round((s.gcKm * 1000) / NM).toLocaleString('de-DE')} NM Großkreis`} />
                 <Stat label="Max. Höhe" value={`FL${Math.round(profile.finalCruiseAltFt / 100)}`} sub={`${Math.round(profile.finalCruiseAltFt * 0.3048).toLocaleString('de-DE')} m`} />
                 <Stat label="Aufsetzen" value={Math.round(td)} unit="ft/min" sub={rating} />

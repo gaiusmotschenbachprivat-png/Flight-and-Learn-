@@ -1,17 +1,15 @@
-// Global application state (Zustand). Booking & journey state is persisted to LocalStorage so a
-// reload resumes exactly where the passenger left off.
+// Global application state (Zustand). The current journey is persisted to LocalStorage so a reload
+// resumes exactly where the learner left off.
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { AircraftId, Airport, Baggage, BoardingPass, FlightPlan, Passenger, SeatAssignment } from '../types'
+import type { AircraftId, Airport, BoardingPass, CabinClass, FlightPlan, SeatAssignment } from '../types'
 
-export type Screen = 'plan' | 'checkin' | 'boarding' | 'flight' | 'summary' | 'logbook'
+export type Screen = 'plan' | 'ticket' | 'flight' | 'summary' | 'logbook'
 
 export interface Draft {
   origin: Airport | null
   destination: Airport | null
   aircraftId: AircraftId
-  date: string // local date at origin
-  time: string // local time at origin
 }
 
 interface AppState {
@@ -19,51 +17,41 @@ interface AppState {
   lastJourneyScreen: Screen
   draft: Draft
   plan: FlightPlan | null
-  passenger: Passenger | null
+  cabin: CabinClass
   seat: SeatAssignment | null
-  baggage: Baggage | null
-  securityCleared: boolean
   boardingPass: BoardingPass | null
-  checkInStep: number
-  boardingDone: boolean
+  /** Ticket has been redeemed – the flight (study session) may start. */
+  ticketRedeemed: boolean
   /** Id of the history record being replayed (replays are not logged again). */
   replayOf: string | null
-  /** Saved simulation clock for resuming after reload. */
+  /** Saved simulation clock for resuming after reload (-1 = not started). */
   simT: number
-  simSpeed: number
   flightLogged: boolean
 
   go: (s: Screen) => void
   setDraft: (d: Partial<Draft>) => void
   confirmPlan: (plan: FlightPlan) => void
-  setPassenger: (p: Passenger) => void
+  setCabin: (c: CabinClass) => void
   setSeat: (s: SeatAssignment | null) => void
-  setBaggage: (b: Baggage) => void
-  setSecurityCleared: (v: boolean) => void
-  setBoardingPass: (b: BoardingPass) => void
-  setCheckInStep: (n: number) => void
-  completeBoarding: () => void
-  saveClock: (t: number, speed: number) => void
+  setBoardingPass: (b: BoardingPass | null) => void
+  redeemTicket: (plan: FlightPlan) => void
+  saveClock: (t: number) => void
   markLogged: () => void
   startReplay: (plan: FlightPlan, recordId: string) => void
   newJourney: () => void
 }
 
-const JOURNEY: Screen[] = ['plan', 'checkin', 'boarding', 'flight', 'summary']
+const JOURNEY: Screen[] = ['plan', 'ticket', 'flight', 'summary']
 
-const emptyDraft = (): Draft => ({ origin: null, destination: null, aircraftId: 'A350', date: '', time: '' })
+const emptyDraft = (): Draft => ({ origin: null, destination: null, aircraftId: 'A320' })
 
 const resetJourney = {
   plan: null,
-  passenger: null,
   seat: null,
-  baggage: null,
-  securityCleared: false,
   boardingPass: null,
-  checkInStep: 0,
-  boardingDone: false,
+  ticketRedeemed: false,
   replayOf: null,
-  simT: 0,
+  simT: -1,
   flightLogged: false,
 }
 
@@ -73,35 +61,25 @@ export const useApp = create<AppState>()(
       screen: 'plan',
       lastJourneyScreen: 'plan',
       draft: emptyDraft(),
+      cabin: 'Y',
       ...resetJourney,
-      simSpeed: 10,
 
       go: (screen) => set((s) => ({ screen, lastJourneyScreen: JOURNEY.includes(screen) ? screen : s.lastJourneyScreen })),
       setDraft: (d) => set((s) => ({ draft: { ...s.draft, ...d } })),
-      confirmPlan: (plan) =>
-        set({ ...resetJourney, plan, screen: 'checkin', lastJourneyScreen: 'checkin' }),
-      setPassenger: (passenger) =>
-        set((s) => ({
-          passenger,
-          // a different cabin invalidates the seat
-          seat: s.seat && s.seat.cabin !== passenger.cabin ? null : s.seat,
-          boardingPass: null,
-        })),
+      confirmPlan: (plan) => set({ ...resetJourney, plan, screen: 'ticket', lastJourneyScreen: 'ticket' }),
+      setCabin: (cabin) => set((s) => ({ cabin, seat: s.seat && s.seat.cabin !== cabin ? null : s.seat, boardingPass: null })),
       setSeat: (seat) => set({ seat, boardingPass: null }),
-      setBaggage: (baggage) => set({ baggage }),
-      setSecurityCleared: (securityCleared) => set({ securityCleared }),
       setBoardingPass: (boardingPass) => set({ boardingPass }),
-      setCheckInStep: (checkInStep) => set({ checkInStep }),
-      completeBoarding: () => set({ boardingDone: true, screen: 'flight', lastJourneyScreen: 'flight', simT: 0, flightLogged: false }),
-      saveClock: (simT, simSpeed) => set({ simT, simSpeed }),
+      redeemTicket: (plan) => set({ plan, ticketRedeemed: true, screen: 'flight', lastJourneyScreen: 'flight', simT: -1, flightLogged: false }),
+      saveClock: (simT) => set({ simT }),
       markLogged: () => set({ flightLogged: true }),
       startReplay: (plan, recordId) =>
         set({
           ...resetJourney,
-          // fresh id → fresh engine instance, starting at t = 0
+          // fresh id → fresh engine instance
           plan: { ...plan, id: `${plan.id.replace(/-r\d+$/, '')}-r${Date.now()}` },
           replayOf: recordId,
-          boardingDone: true,
+          ticketRedeemed: true,
           flightLogged: true,
           screen: 'flight',
           lastJourneyScreen: 'flight',
@@ -111,13 +89,14 @@ export const useApp = create<AppState>()(
           ...resetJourney,
           screen: 'plan',
           lastJourneyScreen: 'plan',
-          draft: { ...emptyDraft(), aircraftId: s.draft.aircraftId },
+          // keep the home airport and aircraft – learners usually start from the same place
+          draft: { ...emptyDraft(), origin: s.draft.origin, aircraftId: s.draft.aircraftId },
         })),
     }),
     {
-      name: 'wfe-journey-v1',
+      name: 'wfe-journey-v2',
       storage: createJSONStorage(() => localStorage),
-      version: 1,
+      version: 2,
     },
   ),
 )

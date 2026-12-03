@@ -88,8 +88,8 @@ export function FlightDashboard({ engine, snap }: { engine: FlightSimulationEngi
       <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
         <Stat label="Zurückgelegt" value={fmtKm(snap.distFlownM)} unit="km" size="sm" />
         <Stat label="Verbleibend" value={fmtKm(snap.distRemainingM)} unit="km" size="sm" />
-        <Stat label="Verstrichen" value={formatClock(snap.elapsed)} size="sm" />
-        <Stat label="Restflugzeit" value={formatClock(snap.remaining)} size="sm" />
+        <Stat label="Gelernt" value={formatClock(snap.elapsed)} size="sm" />
+        <Stat label="Restlernzeit" value={formatClock(snap.remaining)} size="sm" />
         <Stat label={`ETA ${dest.iata} (lokal)`} value={formatLocalTime(snap.etaUtc, dest.timezone)} size="sm" sub={formatUtc(snap.etaUtc)} />
         <Stat label="Sim-Zeit (UTC)" value={formatLocalTime(snap.utc, 'UTC', true)} size="sm" sub={`${plan.origin.iata} ${formatLocalTime(snap.utc, plan.origin.timezone)} · ${dest.iata} ${formatLocalTime(snap.utc, dest.timezone)}`} />
       </div>

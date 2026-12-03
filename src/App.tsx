@@ -4,11 +4,10 @@ import { AirportDatabase } from './data/airportDatabase'
 import { GlobeVisualization, useGlobe } from './globe/GlobeVisualization'
 import { useApp } from './store/appStore'
 import { engineFor, useActiveEngine } from './store/simulation'
-import { createPlan, validateSelection } from './sim/FlightPlanner'
+import { createPlanNow, validateSelection } from './sim/FlightPlanner'
 import { TopBar } from './features/shell/TopBar'
 import { FlightPlannerScreen } from './features/planner/FlightPlannerScreen'
-import { CheckInSystem } from './features/checkin/CheckInSystem'
-import { BoardingSystem } from './features/boarding/BoardingSystem'
+import { TicketScreen } from './features/ticket/TicketScreen'
 import { FlightView } from './features/flight/FlightView'
 import { FlightSummary } from './features/summary/FlightSummary'
 import { StatisticsDashboard } from './features/logbook/StatisticsDashboard'
@@ -31,8 +30,7 @@ export default function App() {
   const [dbError, setDbError] = useState('')
   const screen = useApp((s) => s.screen)
   const plan = useApp((s) => s.plan)
-  const boardingPass = useApp((s) => s.boardingPass)
-  const boardingDone = useApp((s) => s.boardingDone)
+  const ticketRedeemed = useApp((s) => s.ticketRedeemed)
   const go = useApp((s) => s.go)
   const draft = useApp((s) => s.draft)
   const wide = useMediaQuery('(min-width: 1100px)')
@@ -51,20 +49,20 @@ export default function App() {
 
   // Route guards: every step requires the previous one to be complete.
   useEffect(() => {
-    if (screen === 'checkin' && !plan) go('plan')
-    if (screen === 'boarding' && (!plan || !boardingPass)) go(plan ? 'checkin' : 'plan')
-    if (screen === 'flight' && (!plan || !boardingDone)) go(plan ? (boardingPass ? 'boarding' : 'checkin') : 'plan')
+    if (screen === 'ticket' && !plan) go('plan')
+    if (screen === 'flight' && (!plan || !ticketRedeemed)) go(plan ? 'ticket' : 'plan')
     if (screen === 'summary' && !plan) go('plan')
-  }, [screen, plan, boardingPass, boardingDone, go])
+    if (!(['plan', 'ticket', 'flight', 'summary', 'logbook'] as string[]).includes(screen)) go('plan')
+  }, [screen, plan, ticketRedeemed, go])
 
   // Planner preview: build a provisional engine from the draft so the globe shows the route.
   const previewEngine = useMemo(() => {
     if (dbState !== 'ready' || screen !== 'plan') return null
-    const { origin, destination, aircraftId, date, time } = draft
-    if (!origin || !destination || !date || !time) return null
+    const { origin, destination, aircraftId } = draft
+    if (!origin || !destination) return null
     if (!validateSelection(origin, destination, aircraftId).ok) return null
     try {
-      return engineFor(createPlan(origin, destination, aircraftId, date, time, '-preview'))
+      return engineFor(createPlanNow(origin, destination, aircraftId, '-preview'))
     } catch {
       return null
     }
@@ -125,9 +123,8 @@ export default function App() {
                 transition={{ duration: 0.3 }}
               >
                 {screen === 'plan' && <FlightPlannerScreen previewEngine={previewEngine} />}
-                {screen === 'checkin' && plan && <CheckInSystem />}
-                {screen === 'boarding' && plan && boardingPass && <BoardingSystem />}
-                {screen === 'flight' && plan && boardingDone && <FlightView />}
+                {screen === 'ticket' && plan && <TicketScreen />}
+                {screen === 'flight' && plan && ticketRedeemed && <FlightView />}
                 {screen === 'summary' && plan && <FlightSummary />}
                 {screen === 'logbook' && <StatisticsDashboard />}
               </motion.div>

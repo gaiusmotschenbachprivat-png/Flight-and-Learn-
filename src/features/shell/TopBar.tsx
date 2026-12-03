@@ -6,9 +6,8 @@ import { cx } from '../../components/ui'
 
 const STEPS: { id: Screen; label: string }[] = [
   { id: 'plan', label: 'Planung' },
-  { id: 'checkin', label: 'Check-in' },
-  { id: 'boarding', label: 'Boarding' },
-  { id: 'flight', label: 'Flug' },
+  { id: 'ticket', label: 'Ticket' },
+  { id: 'flight', label: 'Lernflug' },
   { id: 'summary', label: 'Ankunft' },
 ]
 
@@ -16,8 +15,7 @@ export function TopBar() {
   const screen = useApp((s) => s.screen)
   const last = useApp((s) => s.lastJourneyScreen)
   const plan = useApp((s) => s.plan)
-  const boardingPass = useApp((s) => s.boardingPass)
-  const boardingDone = useApp((s) => s.boardingDone)
+  const ticketRedeemed = useApp((s) => s.ticketRedeemed)
   const flightLogged = useApp((s) => s.flightLogged)
   const replayOf = useApp((s) => s.replayOf)
   const go = useApp((s) => s.go)
@@ -25,9 +23,8 @@ export function TopBar() {
 
   const reachable: Record<string, boolean> = {
     plan: true,
-    checkin: !!plan && !replayOf,
-    boarding: !!boardingPass && !replayOf,
-    flight: boardingDone,
+    ticket: !!plan && !replayOf && !ticketRedeemed,
+    flight: ticketRedeemed,
     summary: !!plan && flightLogged && !replayOf,
   }
   const current = screen === 'logbook' ? last : screen
@@ -41,7 +38,7 @@ export function TopBar() {
         </span>
         <span className="hidden leading-tight sm:block">
           <span className="block text-[13px] font-semibold tracking-[0.18em]">WORLD FLIGHT</span>
-          <span className="block text-[10px] font-medium tracking-[0.32em] text-fg-dim">EXPERIENCE</span>
+          <span className="block text-[10px] font-medium tracking-[0.32em] text-fg-dim">FOCUS · LEARN</span>
         </span>
       </button>
 

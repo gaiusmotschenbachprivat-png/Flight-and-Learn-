@@ -40,7 +40,7 @@ export interface FlightSnapshot {
 
 export interface ClockState {
   paused: boolean
-  speed: SimSpeed
+  speed: number
 }
 
 type Listener = (c: ClockState) => void
@@ -67,7 +67,7 @@ export class FlightSimulationEngine {
   // Deterministic & drift-free regardless of frame rate or background tabs.
   private anchorReal = realNow()
   private anchorSim = 0
-  private _speed: SimSpeed = 10
+  private _speed: number = 1
   private _paused = true
   private listeners = new Set<Listener>()
 
@@ -75,12 +75,28 @@ export class FlightSimulationEngine {
     this.plan = plan
     this.spec = AIRCRAFT[plan.aircraftId]
     this.route = calculateRoute(plan.origin, plan.destination, this.spec.takeoffRollM, this.spec.landingRollM)
-    this.profile = buildFlightProfile(this.spec, this.route, seededUnit(plan.id.replace(/-r\d+$/, '')))
+    this.profile = buildFlightProfile(this.spec, this.route, seededUnit(`${plan.origin.iata}-${plan.destination.iata}-${plan.aircraftId}`))
+    // Study session window: from the start of the takeoff roll until the aircraft has slowed down
+    // after landing. Pushback/taxi are not part of the session.
+    this.startT = this.profile.takeoffTime
+    this.endT = this.profile.phases.find((p) => p.phase === 'LANDING')?.tEnd ?? this.profile.totalTime
+    this.anchorSim = this.startT
+  }
+
+  /** Session start (s since off-block). */
+  readonly startT: number
+  /** Session end (s since off-block). */
+  readonly endT: number
+
+  /** Length of the study session in seconds. */
+  get sessionDuration() {
+    return this.endT - this.startT
   }
 
   // ---- Clock ------------------------------------------------------------------------------
+  /** End of the simulated timeline (= end of the study session). */
   get totalTime() {
-    return this.profile.totalTime
+    return this.endT
   }
   get speed() {
     return this._speed
@@ -129,21 +145,21 @@ export class FlightSimulationEngine {
     else this.pause()
   }
 
-  setSpeed(speed: SimSpeed) {
+  setSpeed(speed: number) {
     this.reanchor()
     this._speed = speed
     this.emit()
   }
 
   seek(t: number) {
-    this.anchorSim = Math.max(0, Math.min(this.totalTime, t))
+    this.anchorSim = Math.max(this.startT, Math.min(this.totalTime, t))
     this.anchorReal = realNow()
     if (this.anchorSim >= this.totalTime) this._paused = true
     this.emit()
   }
 
   restart() {
-    this.seek(0)
+    this.seek(this.startT)
     this._paused = true
     this.emit()
   }
@@ -273,7 +289,7 @@ export class FlightSimulationEngine {
       distFlownM: fr.s,
       distRemainingM: Math.max(0, total - fr.s),
       progress: Math.max(0, Math.min(1, fr.s / total)),
-      elapsed: t,
+      elapsed: Math.max(0, t - this.startT),
       remaining: Math.max(0, this.totalTime - t),
       etaUtc: this.plan.departureUtc + this.totalTime * 1000,
       complete: t >= this.totalTime,
@@ -292,6 +308,7 @@ export class FlightSimulationEngine {
     const p = this.profile
     return {
       blockTime: p.totalTime,
+      studyTime: this.endT - this.startT,
       airTime: p.touchdownTime - p.takeoffTime,
       taxiOutTime: p.takeoffTime,
       cruiseAltFt: p.cruiseAltFt,

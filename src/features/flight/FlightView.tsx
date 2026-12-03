@@ -3,11 +3,12 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../store/appStore'
 import { useHistory, type FlightRecord } from '../../store/historyStore'
+import { useProfile } from '../../store/profileStore'
 import { useActiveEngine, useClock, useSnapshot } from '../../store/simulation'
-import { SIM_SPEEDS, type FlightSimulationEngine, type SimSpeed } from '../../sim/FlightSimulationEngine'
+import type { FlightSimulationEngine } from '../../sim/FlightSimulationEngine'
 import { setCameraMode, useGlobe } from '../../globe/GlobeVisualization'
 import type { CameraMode } from '../../globe/CameraController'
-import { formatLocalTime } from '../../lib/time'
+import { formatClock, formatLocalTime } from '../../lib/time'
 import { Button, cx } from '../../components/ui'
 import { Icon, type IconName } from '../../components/Icon'
 import { FlightDashboard, FlightHeader, PhaseBadge } from './FlightDashboard'
@@ -32,6 +33,7 @@ export function buildRecord(engine: FlightSimulationEngine, name: string, seat: 
     departureUtc: engine.plan.departureUtc,
     arrivalUtc: s.arrivalUtc,
     blockTimeS: s.blockTime,
+    studyS: s.studyTime,
     airTimeS: s.airTime,
     distanceKm: s.gcKm,
     pathKm: s.pathKm,
@@ -53,28 +55,29 @@ function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
   const snap = useSnapshot(engine, 10)
   const clock = useClock(engine)
   const simT = useApp((s) => s.simT)
-  const simSpeed = useApp((s) => s.simSpeed)
   const saveClock = useApp((s) => s.saveClock)
   const flightLogged = useApp((s) => s.flightLogged)
   const markLogged = useApp((s) => s.markLogged)
   const replayOf = useApp((s) => s.replayOf)
-  const passenger = useApp((s) => s.passenger)
+  const profile = useProfile((s) => s.profile)
   const seat = useApp((s) => s.seat)
   const go = useApp((s) => s.go)
   const addRecord = useHistory((s) => s.add)
   const [panel, setPanel] = useState<'data' | 'profile' | null>('data')
 
-  // Restore the clock once after a page reload.
+  // Fresh session → take off immediately. After a reload → restore the clock (paused).
   useEffect(() => {
     if (restored.has(engine)) return
     restored.add(engine)
-    if (simT > 0) engine.seek(simT)
-    if (SIM_SPEEDS.includes(simSpeed as SimSpeed)) engine.setSpeed(simSpeed as SimSpeed)
+    const demo = Number(new URLSearchParams(window.location.search).get('speed'))
+    if (demo > 0 && demo <= 1000) engine.setSpeed(demo)
+    if (simT >= 0) engine.seek(simT)
+    else engine.play()
   }, [engine])
 
   // Persist the clock periodically and when leaving.
   useEffect(() => {
-    const save = () => saveClock(engine.now(), engine.speed)
+    const save = () => saveClock(engine.now())
     const id = window.setInterval(save, 2000)
     window.addEventListener('beforeunload', save)
     return () => {
@@ -87,12 +90,12 @@ function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
   // Log the completed flight exactly once.
   useEffect(() => {
     if (!snap?.complete || flightLogged || replayOf) return
-    addRecord(buildRecord(engine, passenger ? `${passenger.firstName} ${passenger.lastName}` : 'Passagier', seat?.id ?? '—', seat?.cabin ?? 'Y'))
+    addRecord(buildRecord(engine, profile ? `${profile.firstName} ${profile.lastName}` : 'Passagier', seat?.id ?? '—', seat?.cabin ?? 'Y'))
     markLogged()
-  }, [snap?.complete, flightLogged, replayOf, engine, passenger, seat, addRecord, markLogged])
+  }, [snap?.complete, flightLogged, replayOf, engine, profile, seat, addRecord, markLogged])
 
   if (!snap) return null
-  const notStarted = snap.t === 0 && clock.paused
+  const onBreak = clock.paused && !snap.complete
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col p-2 sm:p-3">
@@ -165,21 +168,21 @@ function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
         <TimeController engine={engine} snap={snap} />
       </div>
 
-      {/* pre-departure call to action */}
+      {/* study break */}
       <AnimatePresence>
-        {notStarted && (
+        {onBreak && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="pointer-events-none absolute inset-0 grid place-items-center p-4">
-            <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }} className="panel pointer-events-auto max-w-md p-6 text-center">
-              <div className="eyebrow">{engine.plan.callsign} · Gate {engine.plan.gate}</div>
-              <h2 className="mt-2 text-2xl font-semibold">Bereit zum Pushback</h2>
+            <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }} className="panel pointer-events-auto max-w-sm p-6 text-center">
+              <div className="eyebrow">Lernpause</div>
+              <h2 className="mt-2 text-2xl font-semibold">Kurz durchatmen</h2>
               <p className="mt-2 text-[13.5px] text-fg-muted">
-                Türen geschlossen, Startfreigabe für Piste {engine.route.depRunway.ident} erteilt. Geplanter Abflug {formatLocalTime(engine.plan.departureUtc, engine.plan.origin.timezone)} Ortszeit.
+                Das Flugzeug wartet auf dich. Noch <span className="font-mono text-white">{formatClock(snap.remaining)}</span> Lernzeit bis zur Landung in {engine.plan.destination.city || engine.plan.destination.iata}.
               </p>
               <div className="mt-5 flex flex-col items-center gap-3">
                 <Button size="lg" icon="play" onClick={() => engine.play()}>
-                  Pushback starten
+                  Weiterlernen
                 </Button>
-                <span className="text-[11.5px] text-fg-dim">Leertaste: Pause · Tasten 1–7: Geschwindigkeit</span>
+                <span className="text-[11.5px] text-fg-dim">Leertaste: Pause / Weiter</span>
               </div>
             </motion.div>
           </motion.div>
@@ -248,7 +251,7 @@ function CameraControls() {
 
 function FlightLog({ engine, snap }: { engine: FlightSimulationEngine; snap: ReturnType<FlightSimulationEngine['sample']> }) {
   const tz = engine.plan.origin.timezone
-  const events = engine.profile.events
+  const events = engine.profile.events.filter((e) => e.t >= engine.startT - 1 && e.t <= engine.endT)
   return (
     <div className="panel flex min-h-0 flex-col p-4">
       <div className="eyebrow">Flight Log</div>

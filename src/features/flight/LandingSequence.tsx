@@ -40,10 +40,9 @@ export function LandingSequence({ engine, snap }: { engine: FlightSimulationEngi
     { id: 'APPROACH', label: 'Landeanflug' },
     { id: 'TOUCHDOWN', label: 'Aufsetzen' },
     { id: 'ROLLOUT', label: 'Ausrollen' },
-    { id: 'TAXI_IN', label: 'Rollen zum Gate' },
   ]
   const cur =
-    snap.phase === 'APPROACH' ? 1 : snap.phase === 'LANDING' ? (snap.phaseProgress < 0.15 ? 2 : 3) : snap.phase === 'TAXI_IN' ? 4 : 0
+    snap.phase === 'APPROACH' ? 1 : snap.phase === 'LANDING' ? (snap.phaseProgress < 0.15 ? 2 : 3) : snap.phase === 'TAXI_IN' || snap.phase === 'ARRIVED' ? 4 : 0
   return (
     <AnimatePresence>
       {active && (
@@ -106,7 +105,7 @@ function Readout({ label, value, ok }: { label: string; value: string; ok?: bool
   )
 }
 
-/** Cinematic arrival overlay shown once the aircraft is parked. */
+/** Arrival overlay shown once the study session (flight) is complete. */
 export function ArrivalOverlay({ engine, snap, onSummary }: { engine: FlightSimulationEngine; snap: FlightSnapshot; onSummary: () => void }) {
   const [dismissed, setDismissed] = useState(false)
   const wasComplete = useRef(snap.complete)
@@ -133,22 +132,22 @@ export function ArrivalOverlay({ engine, snap, onSummary }: { engine: FlightSimu
               <Icon name="landing" size={30} />
             </motion.div>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 }} className="eyebrow mt-6">
-              {engine.plan.flightNumber} · Gate {engine.plan.arrivalGate} · Parkposition erreicht
+              {engine.plan.flightNumber} · Gelandet auf Piste {engine.route.arrRunway.ident}
             </motion.div>
             <motion.h2 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.05 }} className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
-              Willkommen in {d.city || d.name}
+              Geschafft! Willkommen in {d.city || d.name}
             </motion.h2>
             <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2 }} className="mt-3 text-[14px] text-fg-muted">
-              Ortszeit {formatLocalTime(snap.utc, d.timezone)} · {formatLocalDate(snap.utc, d.timezone, 'long')}
+              Du hast <span className="font-semibold text-white">{formatDuration(engine.sessionDuration)}</span> konzentriert gelernt.
               <br />
-              Blockzeit {formatDuration(engine.totalTime)} · Bitte bleiben Sie angeschnallt, bis das Anschnallzeichen erlischt.
+              Ortszeit in {d.city || d.iata}: {formatLocalTime(snap.utc, d.timezone)} · {formatLocalDate(snap.utc, d.timezone, 'long')}
             </motion.p>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4 }} className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
               <Button size="lg" iconRight="arrowRight" onClick={onSummary}>
-                Flugzusammenfassung
+                Zusammenfassung
               </Button>
               <Button size="lg" variant="secondary" onClick={() => setDismissed(true)}>
-                Am Gate umsehen
+                Noch umsehen
               </Button>
             </motion.div>
           </motion.div>

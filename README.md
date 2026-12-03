@@ -1,8 +1,9 @@
-# World Flight Experience
+# World Flight – Focus & Learn
 
-Simulation einer vollständigen Passagierreise zwischen zwei beliebigen Flughäfen der Welt –
-von der Flugplanung über Check-in, Sicherheitskontrolle und Boarding bis zum 3D-Flug über
-den Globus, der Landung und dem Logbuch.
+Lern-Timer im Gewand eines Fluges: Du lernst genau so lange, wie ein Flug von A nach B dauert.
+Wähle Start und Ziel (oder lass dir Ziele passend zu deiner Wunsch-Lernzeit vorschlagen), such dir
+einen Sitzplatz aus, löse dein Ticket ein – und das Flugzeug hebt sofort ab. Die Lernzeit läuft in
+Echtzeit vom Startlauf bis zur Landung, Pausen sind jederzeit möglich.
 
 ## Start
 
@@ -15,18 +16,15 @@ npm run typecheck  # TypeScript-Prüfung
 
 ## Ablauf
 
-1. **Planung** – Flughafensuche (Name, Stadt, IATA, ICAO; ~4.000 Linienflughäfen), Flugzeugwahl
-   (A320, A350, A380, B737, B777, B787), Abflugzeit. Distanz, Großkreisroute, Flugzeit,
-   Ortszeiten und Zeitverschiebung werden berechnet.
-2. **Check-in** – Passagierdaten, interaktive Sitzplatzwahl, Gepäck, Sicherheitskontrolle,
-   Bordkarte mit QR-Code (IATA-BCBP-Format).
-3. **Boarding** – Aufruf, Kontrolle der Bordkarte, Fluggastbrücke, Begrüßung, Sicherheitsvorführung,
-   Türen schließen.
-4. **Flug** – 3D-Globus (Three.js) mit Tag/Nacht nach Simulationszeit, realen Pisten, Kameramodi
-   (Globus, Verfolgen, Chase, Frei), Live-Dashboard, Vertikalprofil, Flight Log,
-   Zeitsteuerung 1×–500× (driftfrei, auch bei Tab-Wechsel).
-5. **Ankunft & Logbuch** – Landesequenz, Zusammenfassung, Statistiken und Flughistorie
-   (LocalStorage) mit Wiederholungsfunktion.
+1. **Planung** – Flughafensuche (Name, Stadt, IATA, ICAO; ~4.000 Linienflughäfen), Flugzeugwahl,
+   Zielvorschläge für 25 min bis 3 h Lernzeit.
+2. **Ticket** – Name und Geburtsdatum werden einmalig eingegeben und dauerhaft lokal gespeichert.
+   Sitzplatzwahl, Bordkarte mit QR-Code und Einlöse-Animation.
+3. **Lernflug** – 3D-Globus mit Tag/Nacht, Live-Flugdaten, verbleibende Lernzeit, Pause/Weiter
+   (Leertaste), Beenden. Die Zeit läuft driftfrei, auch bei Tab-Wechsel.
+4. **Ankunft & Logbuch** – Zusammenfassung, gesamte Lernzeit, Strecken und Länder (LocalStorage).
+
+Zum Ausprobieren lässt sich die Zeit mit `?speed=60` in der URL beschleunigen.
 
 ## Architektur
 
@@ -34,8 +32,8 @@ npm run typecheck  # TypeScript-Prüfung
 | --- | --- |
 | AirportDatabase / AirportSearch | `src/data/airportDatabase.ts`, `src/features/planner/AirportSearch.tsx` |
 | FlightPlanner | `src/sim/FlightPlanner.ts`, `src/features/planner/FlightPlannerScreen.tsx` |
-| CheckInSystem / SeatSelection | `src/features/checkin/*` |
-| BoardingSystem | `src/features/boarding/BoardingSystem.tsx` |
+| Ticket / SeatSelection / Profil | `src/features/ticket/*`, `src/store/profileStore.ts` |
+| Lernzeit-Vorschläge | `src/sim/studyRoutes.ts` |
 | FlightRouteCalculator | `src/sim/FlightRouteCalculator.ts` |
 | FlightSimulationEngine | `src/sim/FlightSimulationEngine.ts`, `src/sim/flightProfile.ts` |
 | GlobeVisualization / AircraftModel | `src/globe/*` |

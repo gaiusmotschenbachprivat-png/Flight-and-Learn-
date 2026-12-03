@@ -27,11 +27,6 @@ export function gateFor(airport: Airport, seed: string, aircraftId: AircraftId) 
 }
 
 /** Next sensible departure: ~2 h from now, rounded to 5 minutes, in the origin's local time. */
-export function defaultDeparture(origin: Airport) {
-  const t = Math.ceil((Date.now() + 2 * 3600_000) / 300_000) * 300_000
-  return utcToZonedParts(t, origin.timezone)
-}
-
 export interface PlanValidation {
   ok: boolean
   errors: string[]
@@ -72,4 +67,16 @@ export function createPlan(origin: Airport, destination: Airport, aircraftId: Ai
     arrivalGate: gateFor(destination, id + 'arr', aircraftId),
     createdAt: Date.now(),
   }
+}
+
+/** Plan departing "now" (rounded to the minute) – used for previews and bookings. */
+export function createPlanNow(origin: Airport, destination: Airport, aircraftId: AircraftId, idSuffix = ''): FlightPlan {
+  const p = utcToZonedParts(Math.floor(Date.now() / 60_000) * 60_000, origin.timezone)
+  return createPlan(origin, destination, aircraftId, p.date, p.time, idSuffix)
+}
+
+/** Re-times a plan so that the takeoff roll (session start, `startT` s after off-block) happens now. */
+export function retimeForTakeoffNow(plan: FlightPlan, startT: number): FlightPlan {
+  const departureUtc = Date.now() - Math.round(startT * 1000)
+  return { ...plan, departureUtc, id: `${plan.origin.iata}-${plan.destination.iata}-${plan.aircraftId}-${departureUtc}` }
 }

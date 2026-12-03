@@ -30,7 +30,7 @@ export function StatisticsDashboard() {
             <Icon name="chart" size={26} />
           </div>
           <h1 className="mt-4 text-xl font-semibold">Dein Logbuch ist noch leer</h1>
-          <p className="mt-2 text-[13.5px] text-fg-muted">Abgeschlossene Flüge werden automatisch lokal in deinem Browser gespeichert – inklusive Strecke, Flugzeit und besuchten Ländern.</p>
+          <p className="mt-2 text-[13.5px] text-fg-muted">Jeder abgeschlossene Lernflug wird automatisch lokal in deinem Browser gespeichert – mit Lernzeit, Strecke und besuchten Ländern.</p>
           <Button className="mt-6" icon="takeoff" onClick={() => go('plan')}>
             Ersten Flug planen
           </Button>
@@ -45,7 +45,7 @@ export function StatisticsDashboard() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <Eyebrow>Persönliches Logbuch</Eyebrow>
-            <h1 className="mt-1 text-[28px] font-semibold tracking-tight">Flugstatistik</h1>
+            <h1 className="mt-1 text-[28px] font-semibold tracking-tight">Deine Lernflüge</h1>
           </div>
           <Button icon="takeoff" onClick={newJourney}>
             Neuen Flug planen
@@ -54,9 +54,9 @@ export function StatisticsDashboard() {
 
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
-            { l: 'Flüge', v: stats.flights.toLocaleString('de-DE'), s: `${stats.airports.length} Flughäfen` },
+            { l: 'Gesamte Lernzeit', v: formatDuration(stats.totalStudyS), s: `in ${stats.flights} Lernflügen` },
             { l: 'Gesamtstrecke', v: Math.round(stats.totalKm).toLocaleString('de-DE'), u: 'km', s: `${earthLaps.toFixed(2).replace('.', ',')}× um die Erde` },
-            { l: 'Simulierte Flugzeit', v: formatDuration(stats.totalBlockS), s: `Davon in der Luft ${formatDuration(stats.totalAirS)}` },
+            { l: 'Ø Lernzeit pro Flug', v: formatDuration(stats.flights ? stats.totalStudyS / stats.flights : 0), s: `${stats.airports.length} Flughäfen` },
             { l: 'Länder', v: String(stats.countries.length), s: stats.countries.slice(0, 3).map((c) => c.code).join(' · ') },
           ].map((k, i) => (
             <Panel key={k.l} className="p-4" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
@@ -178,7 +178,7 @@ function HistoryRow({ f, open, onToggle, onReplay, onRemove }: { f: FlightRecord
         </div>
         <div className="flex items-center gap-3 font-mono text-[12px] text-fg-muted">
           <span className="hidden sm:inline">{Math.round(f.distanceKm).toLocaleString('de-DE')} km</span>
-          <span>{formatDuration(f.blockTimeS, true)} h</span>
+          <span>{formatDuration(f.studyS ?? f.airTimeS, true)} h</span>
           <Icon name="chevronRight" size={15} className={cx('transition-transform', open && 'rotate-90')} />
         </div>
       </button>
