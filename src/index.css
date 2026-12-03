@@ -176,32 +176,6 @@ input[type='range'].slider::-moz-range-thumb {
   overflow: hidden;
   font-family: var(--font-sans);
 }
-.map-label {
-  position: absolute;
-  left: 0;
-  top: 0;
-  white-space: nowrap;
-  will-change: transform;
-}
-.map-label-country {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #35553f;
-  text-shadow:
-    0 0 3px #fff,
-    0 0 6px rgb(255 255 255 / 0.9),
-    0 1px 0 #fff;
-}
-.map-label-ocean {
-  font-size: 12.5px;
-  font-style: italic;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  color: rgb(255 255 255 / 0.85);
-  text-shadow: 0 1px 6px rgb(20 80 140 / 0.45);
-}
 .map-pin {
   position: absolute;
   left: 0;

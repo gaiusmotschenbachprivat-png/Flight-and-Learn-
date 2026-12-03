@@ -67,7 +67,7 @@ export function MapVisualization({
   }, [renderer, stage, viewShift, focus])
 
   return (
-    <div ref={ref} className="absolute inset-0 overflow-hidden bg-[#4c9de0]" aria-label="Flugkarte">
+    <div ref={ref} className="absolute inset-0 overflow-hidden bg-[radial-gradient(ellipse_at_center,#1b2c4f_0%,#0a1224_70%)]" aria-label="Flugkarte">
       {fatal && <div className="absolute inset-0 grid place-items-center p-8 text-center text-white/80">{fatal}</div>}
     </div>
   )

@@ -22,9 +22,10 @@ npm run typecheck  # TypeScript-Prüfung
    Zielvorschläge für 25 min bis 3 h Lernzeit.
 2. **Ticket** – Name und Geburtsdatum werden einmalig eingegeben und dauerhaft lokal gespeichert.
    Fensterplatz wird automatisch vergeben (änderbar), Bordkarte mit QR-Code und Einlöse-Animation.
-3. **Lernflug** – animierte Comic-Karte (Länder, Grenzen, Wälder, Berge, Wolken, Wellen) mit
-   animiertem Flugzeug, Kondensstreifen und Schatten. Kamera folgt dem Flugzeug (zoomt beim Steigen raus)
-   oder zeigt die ganze Route. Verbleibende Lernzeit, Pause/Weiter (Leertaste), Beenden.
+3. **Lernflug** – echte Vektorkarte im hellen Apple-Karten-Look (Globus beim Rauszoomen, Länder,
+   Städte, Straßen, Wälder, echte Start- und Landebahnen) mit animiertem Comic-Flugzeug, Schatten,
+   Kondensstreifen und Wolken. Kamera folgt dem Flugzeug (zoomt beim Steigen raus) oder zeigt die
+   ganze Route. Verbleibende Lernzeit, Pause/Weiter (Leertaste), Beenden.
 4. **Ankunft & Logbuch** – Zusammenfassung, gesamte Lernzeit, Strecken und Länder (LocalStorage).
 
 Zum Ausprobieren lässt sich die Zeit mit `?speed=60` in der URL beschleunigen.
@@ -35,7 +36,7 @@ Zum Ausprobieren lässt sich die Zeit mit `?speed=60` in der URL beschleunigen.
   Handy sperren oder Browser schließen ist egal: Beim Zurückkommen steht der Flug genau dort, wo er
   nach der vergangenen Zeit sein muss (Stand wird laufend in LocalStorage gesichert).
 - Restzeit im Tab-Titel, Landungs-Ton und Benachrichtigung (Erlaubnis wird beim Ticket-Einlösen erfragt).
-- Installierbar als App (PWA, Service Worker mit Offline-Cache).
+- Installierbar als App (PWA, Service Worker mit Offline-Cache – auch für bereits geladene Kartenkacheln).
 - Hinweis: Mobile Browser frieren JavaScript im Hintergrund ein – die Zeit läuft trotzdem korrekt weiter,
   die Landungs-Benachrichtigung kommt dann aber erst, wenn die App wieder geöffnet wird.
 
@@ -49,7 +50,7 @@ Zum Ausprobieren lässt sich die Zeit mit `?speed=60` in der URL beschleunigen.
 | Lernzeit-Vorschläge | `src/sim/studyRoutes.ts` |
 | FlightRouteCalculator | `src/sim/FlightRouteCalculator.ts` |
 | FlightSimulationEngine | `src/sim/FlightSimulationEngine.ts`, `src/sim/flightProfile.ts` |
-| Karte (WebGL, three.js) / Sprites | `src/map/MapRenderer.ts`, `src/map/sprites.ts` |
+| Karte (MapLibre GL) / Kartenstil / Sprites | `src/map/MapRenderer.ts`, `src/map/appleStyle.ts`, `src/map/sprites.ts` |
 | FlightView / TimeController / ArrivalOverlay | `src/features/flight/*` |
 | Hintergrund (Ton, Benachrichtigung) | `src/lib/background.ts`, `public/sw.js` |
 | FlightHistory / StatisticsDashboard | `src/store/historyStore.ts`, `src/features/logbook/*` |
@@ -62,6 +63,7 @@ verwendet oder vorgetäuscht.
 
 - Flughäfen und Pisten: [OurAirports](https://ourairports.com/data/) (Public Domain),
   aufbereitet mit `npm run data:airports` (`scripts/build-airports.mjs`).
-- Länder, Küsten, Grenzen: [Natural Earth](https://www.naturalearthdata.com/) 1:50m über `world-atlas`
-  (Public Domain), aufbereitet mit `npm run data:map` (`scripts/build-map.mjs`).
-- Vegetation/Relief für die Kartenfarben: NASA Blue Marble (Public Domain).
+- Karte: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende (ODbL), Vektorkacheln von
+  [OpenFreeMap](https://openfreemap.org/) (kostenlos, ohne API-Schlüssel), Relief für die Übersicht:
+  Natural Earth (Public Domain). Eigener heller Stil in `src/map/appleStyle.ts` – angelehnt an den Look
+  von Apple Karten, aber keine Apple-Daten.
