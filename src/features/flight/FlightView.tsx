@@ -1,22 +1,19 @@
-// FlightView: composes the live flight UI around the persistent 3D globe.
+// FlightView: the study session. A full-screen animated map, a small flight card and the study timer.
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useApp } from '../../store/appStore'
 import { useHistory, type FlightRecord } from '../../store/historyStore'
 import { useProfile } from '../../store/profileStore'
 import { useActiveEngine, useClock, useSnapshot } from '../../store/simulation'
-import type { FlightSimulationEngine } from '../../sim/FlightSimulationEngine'
-import { setCameraMode, useGlobe } from '../../globe/GlobeVisualization'
-import type { CameraMode } from '../../globe/CameraController'
-import { formatClock, formatLocalTime } from '../../lib/time'
+import type { FlightSimulationEngine, FlightSnapshot } from '../../sim/FlightSimulationEngine'
+import { useMap } from '../../map/MapVisualization'
+import { formatClock } from '../../lib/time'
 import { Button, cx } from '../../components/ui'
-import { Icon, type IconName } from '../../components/Icon'
-import { FlightDashboard, FlightHeader, PhaseBadge } from './FlightDashboard'
+import { Icon } from '../../components/Icon'
 import { TimeController } from './TimeController'
-import { PhaseTimeline } from './PhaseTimeline'
-import { VerticalProfile } from './VerticalProfile'
-import { ArrivalOverlay, LandingSequence } from './LandingSequence'
-import { fmtAlt, nf0 } from './format'
+import { ArrivalOverlay } from './ArrivalOverlay'
+import { fmtAlt, ktToKmh, nf0 } from './format'
+import { notifyLanding } from '../../lib/background'
 
 const restored = new WeakSet<FlightSimulationEngine>()
 
@@ -47,14 +44,14 @@ export function buildRecord(engine: FlightSimulationEngine, name: string, seat: 
 
 export function FlightView() {
   const engine = useActiveEngine()
-  if (!engine) return <div className="grid h-full place-items-center text-fg-muted">Simulation konnte nicht gestartet werden.</div>
+  if (!engine) return <div className="grid h-full place-items-center text-fg-muted">Der Flug konnte nicht gestartet werden.</div>
   return <FlightViewInner engine={engine} />
 }
 
 function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
-  const snap = useSnapshot(engine, 10)
+  const snap = useSnapshot(engine, 4)
   const clock = useClock(engine)
-  const simT = useApp((s) => s.simT)
+  const saved = useApp((s) => s.clock)
   const saveClock = useApp((s) => s.saveClock)
   const flightLogged = useApp((s) => s.flightLogged)
   const markLogged = useApp((s) => s.markLogged)
@@ -63,35 +60,83 @@ function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
   const seat = useApp((s) => s.seat)
   const go = useApp((s) => s.go)
   const addRecord = useHistory((s) => s.add)
-  const [panel, setPanel] = useState<'data' | 'profile' | null>('data')
+  const sawRunning = useRef(false)
 
-  // Fresh session → take off immediately. After a reload → restore the clock (paused).
+  // Fresh session → take off immediately. After a reload or when coming back to the app, the clock
+  // continues from wall-clock time: a running flight keeps flying while the app is closed.
   useEffect(() => {
     if (restored.has(engine)) return
     restored.add(engine)
     const demo = Number(new URLSearchParams(window.location.search).get('speed'))
     if (demo > 0 && demo <= 1000) engine.setSpeed(demo)
-    if (simT >= 0) engine.seek(simT)
-    else engine.play()
+    if (!saved) engine.play()
+    else if (saved.running) {
+      engine.seek(saved.simT + ((Date.now() - saved.at) / 1000) * engine.speed)
+      engine.play()
+    } else engine.seek(saved.simT)
   }, [engine])
 
-  // Persist the clock periodically and when leaving.
+  // Persist the clock periodically and whenever the page is hidden or closed.
   useEffect(() => {
-    const save = () => saveClock(engine.now())
-    const id = window.setInterval(save, 2000)
-    window.addEventListener('beforeunload', save)
+    const save = () => saveClock({ simT: engine.now(), running: !engine.paused, at: Date.now() })
+    const id = window.setInterval(save, 5000)
+    const unsub = engine.subscribe(save)
+    const onHide = () => document.visibilityState === 'hidden' && save()
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', save)
     return () => {
       save()
+      unsub()
       window.clearInterval(id)
-      window.removeEventListener('beforeunload', save)
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', save)
     }
   }, [engine, saveClock])
 
-  // Log the completed flight exactly once.
+  // Countdown in the browser tab.
   useEffect(() => {
-    if (!snap?.complete || flightLogged || replayOf) return
-    addRecord(buildRecord(engine, profile ? `${profile.firstName} ${profile.lastName}` : 'Passagier', seat?.id ?? '—', seat?.cabin ?? 'Y'))
+    const original = document.title
+    const tick = () => {
+      const s = engine.sample()
+      const route = `${engine.plan.origin.iata}→${engine.plan.destination.iata}`
+      document.title = s.complete ? `Gelandet · ${route}` : `${engine.paused ? '⏸' : '✈'} ${formatClock(s.remaining / engine.speed)} · ${route}`
+    }
+    tick()
+    const id = window.setInterval(tick, 1000)
+    return () => {
+      window.clearInterval(id)
+      document.title = original
+    }
+  }, [engine])
+
+  // Wake up exactly at landing even if the tab sits in the background (timers there are throttled,
+  // so the check also runs on every visibility change).
+  useEffect(() => {
+    let id = 0
+    const arm = () => {
+      window.clearTimeout(id)
+      if (engine.paused) return
+      const ms = (engine.sample().remaining / engine.speed) * 1000
+      id = window.setTimeout(() => engine.now(), Math.max(0, ms) + 50)
+    }
+    arm()
+    const unsub = engine.subscribe(arm)
+    document.addEventListener('visibilitychange', arm)
+    return () => {
+      window.clearTimeout(id)
+      unsub()
+      document.removeEventListener('visibilitychange', arm)
+    }
+  }, [engine])
+
+  if (snap && !snap.complete && !clock.paused) sawRunning.current = true
+
+  // Log the completed flight exactly once and announce the landing.
+  useEffect(() => {
+    if (!snap?.complete || flightLogged) return
+    if (!replayOf) addRecord(buildRecord(engine, profile ? `${profile.firstName} ${profile.lastName}` : 'Passagier', seat?.id ?? '—', seat?.cabin ?? 'Y'))
     markLogged()
+    notifyLanding(engine)
   }, [snap?.complete, flightLogged, replayOf, engine, profile, seat, addRecord, markLogged])
 
   if (!snap) return null
@@ -99,72 +144,17 @@ function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col p-2 sm:p-3">
-      <div className="flex min-h-0 flex-1 gap-3">
-        {/* left column */}
-        <div className="pointer-events-auto hidden w-[340px] shrink-0 flex-col gap-3 overflow-y-auto pb-1 lg:flex">
-          <FlightHeader engine={engine} snap={snap} />
-          <FlightDashboard engine={engine} snap={snap} />
+      <div className="flex items-start justify-between gap-2">
+        <div className="pointer-events-auto w-full max-w-[360px]">
+          <FlightCard engine={engine} snap={snap} />
         </div>
-
-        {/* centre */}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* mobile header */}
-          <div className="pointer-events-auto lg:hidden">
-            <MobileHeader engine={engine} snap={snap} />
-          </div>
-          <div className="pointer-events-auto mt-2 flex justify-end lg:mt-0">
-            <CameraControls />
-          </div>
-          {replayOf && (
-            <div className="pointer-events-auto mx-auto mt-2 rounded-lg border border-warn/30 bg-ink-900/80 px-3 py-1 text-[12px] text-warn">Wiederholung eines vergangenen Fluges</div>
-          )}
-          <div className="flex-1" />
-          <div className="mx-auto w-full max-w-[720px]">
-            <LandingSequence engine={engine} snap={snap} />
-          </div>
-        </div>
-
-        {/* right column */}
-        <div className="pointer-events-auto hidden w-[330px] shrink-0 flex-col gap-3 overflow-y-auto pb-1 xl:flex">
-          <div className="panel p-4">
-            <VerticalProfile engine={engine} snap={snap} />
-          </div>
-          <FlightLog engine={engine} snap={snap} />
+        <div className="pointer-events-auto">
+          <ViewControls />
         </div>
       </div>
-
-      {/* mobile panels */}
-      <div className="pointer-events-auto mt-2 lg:hidden">
-        <div className="mb-2 flex gap-1">
-          {(['data', 'profile'] as const).map((p) => (
-            <button key={p} onClick={() => setPanel(panel === p ? null : p)} className={cx('rounded-lg border px-3 py-1 text-[12px]', panel === p ? 'border-accent/40 bg-accent-soft text-white' : 'border-line bg-ink-900/70 text-fg-muted')}>
-              {p === 'data' ? 'Flugdaten' : 'Profil & Log'}
-            </button>
-          ))}
-        </div>
-        <AnimatePresence mode="wait">
-          {panel && (
-            <motion.div key={panel} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="max-h-[38vh] overflow-y-auto rounded-[18px]">
-              {panel === 'data' ? (
-                <FlightDashboard engine={engine} snap={snap} />
-              ) : (
-                <div className="space-y-2">
-                  <div className="panel p-3">
-                    <VerticalProfile engine={engine} snap={snap} height={120} />
-                  </div>
-                  <FlightLog engine={engine} snap={snap} />
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* bottom: phases + time control */}
-      <div className="pointer-events-auto mt-2 flex flex-col gap-2 xl:mt-3">
-        <div className="hidden xl:block">
-          <PhaseTimeline engine={engine} snap={snap} />
-        </div>
+      {replayOf && <div className="pointer-events-auto mx-auto mt-2 rounded-lg bg-ink-900/80 px-3 py-1 text-[12px] text-warn">Wiederholung eines vergangenen Fluges</div>}
+      <div className="flex-1" />
+      <div className="pointer-events-auto">
         <TimeController engine={engine} snap={snap} />
       </div>
 
@@ -194,84 +184,79 @@ function FlightViewInner({ engine }: { engine: FlightSimulationEngine }) {
   )
 }
 
-function MobileHeader({ engine, snap }: { engine: FlightSimulationEngine; snap: ReturnType<FlightSimulationEngine['sample']> }) {
+const PHASE_TEXT: Record<string, string> = {
+  TAKEOFF_ROLL: 'Startlauf',
+  LIFTOFF: 'Abheben',
+  CLIMB: 'Steigflug',
+  CRUISE: 'Reiseflug',
+  DESCENT: 'Sinkflug',
+  APPROACH: 'Landeanflug',
+  LANDING: 'Landung',
+  TAXI_IN: 'Gelandet',
+  ARRIVED: 'Gelandet',
+}
+
+function FlightCard({ engine, snap }: { engine: FlightSimulationEngine; snap: FlightSnapshot }) {
+  const { plan } = engine
+  const p = snap.progress
   return (
-    <div className="panel p-3">
+    <div className="panel p-3.5 sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[15px] font-semibold">
-          {engine.plan.origin.iata} → {engine.plan.destination.iata}
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="font-mono text-[17px] font-semibold">{plan.origin.iata}</span>
+          <Icon name="plane" size={14} className="rotate-90 self-center text-accent" />
+          <span className="font-mono text-[17px] font-semibold">{plan.destination.iata}</span>
+          <span className="truncate text-[12px] text-fg-muted">{plan.destination.city}</span>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
+          <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-accent" />
+          {PHASE_TEXT[snap.phase] ?? snap.phaseLabel}
         </span>
-        <PhaseBadge snap={snap} />
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[13px]">
-        <span>{fmtAlt(snap.altFt)}</span>
-        <span className="text-center">{nf0.format(snap.gsKts)} kt</span>
-        <span className="text-right text-accent">{(snap.progress * 100).toFixed(1)}%</span>
+      <div className="relative mt-3 h-1.5 rounded-full bg-white/10">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent-strong to-[#ff7a59]" style={{ width: `${p * 100}%` }} />
+        <Icon name="plane" size={15} className="absolute top-1/2 -translate-y-1/2 rotate-90 text-white" style={{ left: `calc(${p * 100}% - 7px)` }} />
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-        <div className="h-full rounded-full bg-accent" style={{ width: `${snap.progress * 100}%` }} />
+      <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] text-fg-dim">
+        <Chip label="Höhe" value={fmtAlt(snap.altFt)} />
+        <Chip label="Tempo" value={`${nf0.format(ktToKmh(snap.gsKts))} km/h`} />
+        <Chip label="Noch" value={`${nf0.format(snap.distRemainingM / 1000)} km`} />
       </div>
     </div>
   )
 }
 
-const CAMS: { id: CameraMode; label: string; icon: IconName }[] = [
-  { id: 'globe', label: 'Globus', icon: 'globe' },
-  { id: 'follow', label: 'Verfolgen', icon: 'target' },
-  { id: 'chase', label: 'Chase', icon: 'video' },
-  { id: 'free', label: 'Frei', icon: 'move' },
-]
+function Chip({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg bg-white/[0.04] px-2 py-1.5">
+      <div className="uppercase tracking-wider">{label}</div>
+      <div className="mt-0.5 truncate font-mono text-[12.5px] text-white tabular">{value}</div>
+    </div>
+  )
+}
 
-function CameraControls() {
-  const mode = useGlobe((s) => s.cameraMode)
-  const renderer = useGlobe((s) => s.renderer)
+function ViewControls() {
+  const view = useMap((s) => s.view)
+  const renderer = useMap((s) => s.renderer)
+  const btn = (active: boolean) =>
+    cx('flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors', active ? 'bg-accent-strong text-white' : 'text-fg-muted hover:bg-white/[0.06] hover:text-fg')
   return (
     <div className="panel flex items-center gap-1 p-1">
-      {CAMS.map((c) => (
-        <button
-          key={c.id}
-          onClick={() => setCameraMode(c.id)}
-          className={cx('flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors', mode === c.id ? 'bg-accent-strong text-white' : 'text-fg-muted hover:bg-white/[0.06] hover:text-fg')}
-          title={`Kamera: ${c.label}`}
-        >
-          <Icon name={c.icon} size={15} />
-          <span className="hidden sm:inline">{c.label}</span>
-        </button>
-      ))}
+      <button className={btn(view === 'follow')} onClick={() => renderer?.setView('follow')} title="Dem Flugzeug folgen">
+        <Icon name="target" size={15} />
+        <span className="hidden sm:inline">Flugzeug</span>
+      </button>
+      <button className={btn(view === 'route')} onClick={() => renderer?.setView('route')} title="Ganze Route zeigen">
+        <Icon name="route" size={15} />
+        <span className="hidden sm:inline">Route</span>
+      </button>
       <span className="mx-0.5 h-5 w-px bg-line" />
-      <button className="grid h-8 w-8 place-items-center rounded-lg text-fg-muted hover:bg-white/[0.06] hover:text-fg" onClick={() => renderer?.zoom(0.6)} aria-label="Hineinzoomen">
+      <button className="grid h-9 w-9 place-items-center rounded-lg text-fg-muted hover:bg-white/[0.06] hover:text-fg" onClick={() => renderer?.zoom(0.7)} aria-label="Hineinzoomen">
         <Icon name="plus" size={15} />
       </button>
-      <button className="grid h-8 w-8 place-items-center rounded-lg text-fg-muted hover:bg-white/[0.06] hover:text-fg" onClick={() => renderer?.zoom(1.6)} aria-label="Herauszoomen">
+      <button className="grid h-9 w-9 place-items-center rounded-lg text-fg-muted hover:bg-white/[0.06] hover:text-fg" onClick={() => renderer?.zoom(1.45)} aria-label="Herauszoomen">
         <Icon name="minus" size={15} />
       </button>
-    </div>
-  )
-}
-
-function FlightLog({ engine, snap }: { engine: FlightSimulationEngine; snap: ReturnType<FlightSimulationEngine['sample']> }) {
-  const tz = engine.plan.origin.timezone
-  const events = engine.profile.events.filter((e) => e.t >= engine.startT - 1 && e.t <= engine.endT)
-  return (
-    <div className="panel flex min-h-0 flex-col p-4">
-      <div className="eyebrow">Flight Log</div>
-      <ol className="mt-3 space-y-2.5">
-        {events.map((e, i) => {
-          const done = e.t <= snap.t
-          const next = !done && (i === 0 || events[i - 1].t <= snap.t)
-          return (
-            <li key={i} className={cx('flex gap-3 text-[12px] transition-opacity', done ? 'opacity-100' : next ? 'opacity-90' : 'opacity-40')}>
-              <span className={cx('mt-1 h-2 w-2 shrink-0 rounded-full', done ? 'bg-accent' : next ? 'animate-pulse-soft bg-warn' : 'bg-white/20')} />
-              <span className="min-w-0 flex-1">
-                <span className={cx('block font-medium', done ? 'text-fg' : 'text-fg-muted')}>{e.label}</span>
-                {e.detail && <span className="block text-[11px] text-fg-dim">{e.detail}</span>}
-              </span>
-              <span className="font-mono text-[11px] text-fg-dim">{formatLocalTime(engine.plan.departureUtc + e.t * 1000, tz)}</span>
-            </li>
-          )
-        })}
-      </ol>
-      <p className="mt-3 text-[10.5px] text-fg-dim">Zeiten in Ortszeit {engine.plan.origin.iata}</p>
     </div>
   )
 }

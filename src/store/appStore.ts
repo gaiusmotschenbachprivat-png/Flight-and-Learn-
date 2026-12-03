@@ -6,6 +6,13 @@ import type { AircraftId, Airport, BoardingPass, CabinClass, FlightPlan, SeatAss
 
 export type Screen = 'plan' | 'ticket' | 'flight' | 'summary' | 'logbook'
 
+export interface SavedClock {
+  simT: number
+  running: boolean
+  /** Wall-clock time (ms) when this was saved. */
+  at: number
+}
+
 export interface Draft {
   origin: Airport | null
   destination: Airport | null
@@ -24,8 +31,8 @@ interface AppState {
   ticketRedeemed: boolean
   /** Id of the history record being replayed (replays are not logged again). */
   replayOf: string | null
-  /** Saved simulation clock for resuming after reload (-1 = not started). */
-  simT: number
+  /** Saved simulation clock for resuming after reload / background (null = not started). */
+  clock: SavedClock | null
   flightLogged: boolean
 
   go: (s: Screen) => void
@@ -35,7 +42,7 @@ interface AppState {
   setSeat: (s: SeatAssignment | null) => void
   setBoardingPass: (b: BoardingPass | null) => void
   redeemTicket: (plan: FlightPlan) => void
-  saveClock: (t: number) => void
+  saveClock: (c: SavedClock) => void
   markLogged: () => void
   startReplay: (plan: FlightPlan, recordId: string) => void
   newJourney: () => void
@@ -51,7 +58,7 @@ const resetJourney = {
   boardingPass: null,
   ticketRedeemed: false,
   replayOf: null,
-  simT: -1,
+  clock: null,
   flightLogged: false,
 }
 
@@ -70,8 +77,8 @@ export const useApp = create<AppState>()(
       setCabin: (cabin) => set((s) => ({ cabin, seat: s.seat && s.seat.cabin !== cabin ? null : s.seat, boardingPass: null })),
       setSeat: (seat) => set({ seat, boardingPass: null }),
       setBoardingPass: (boardingPass) => set({ boardingPass }),
-      redeemTicket: (plan) => set({ plan, ticketRedeemed: true, screen: 'flight', lastJourneyScreen: 'flight', simT: -1, flightLogged: false }),
-      saveClock: (simT) => set({ simT }),
+      redeemTicket: (plan) => set({ plan, ticketRedeemed: true, screen: 'flight', lastJourneyScreen: 'flight', clock: null, flightLogged: false }),
+      saveClock: (clock) => set({ clock }),
       markLogged: () => set({ flightLogged: true }),
       startReplay: (plan, recordId) =>
         set({
@@ -94,9 +101,9 @@ export const useApp = create<AppState>()(
         })),
     }),
     {
-      name: 'wfe-journey-v2',
+      name: 'wfe-journey-v3',
       storage: createJSONStorage(() => localStorage),
-      version: 2,
+      version: 3,
     },
   ),
 )

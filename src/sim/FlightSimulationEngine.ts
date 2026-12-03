@@ -55,7 +55,8 @@ export function seededUnit(str: string) {
   return ((h >>> 0) % 100000) / 100000
 }
 
-const realNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+// Wall-clock based so the session keeps running while the device sleeps or the app is in the background.
+const realNow = () => Date.now()
 
 export class FlightSimulationEngine {
   readonly plan: FlightPlan
@@ -64,7 +65,7 @@ export class FlightSimulationEngine {
   readonly profile: FlightProfile
 
   // Anchored clock: simT = anchorSim + (realNow - anchorReal) / 1000 * speed.
-  // Deterministic & drift-free regardless of frame rate or background tabs.
+  // Drift-free regardless of frame rate, background tabs or a sleeping device.
   private anchorReal = realNow()
   private anchorSim = 0
   private _speed: number = 1

@@ -2,8 +2,10 @@
 
 Lern-Timer im Gewand eines Fluges: Du lernst genau so lange, wie ein Flug von A nach B dauert.
 Wähle Start und Ziel (oder lass dir Ziele passend zu deiner Wunsch-Lernzeit vorschlagen), such dir
-einen Sitzplatz aus, löse dein Ticket ein – und das Flugzeug hebt sofort ab. Die Lernzeit läuft in
-Echtzeit vom Startlauf bis zur Landung, Pausen sind jederzeit möglich.
+einen Sitzplatz aus, löse dein Ticket ein – und das Flugzeug steht schon auf der Startbahn und hebt ab.
+Die Lernzeit läuft in Echtzeit vom Startlauf bis zur Landung, Pausen sind jederzeit möglich.
+
+**Live:** https://gaiusmotschenbachprivat-png.github.io/Flight-and-Learn-/
 
 ## Start
 
@@ -19,12 +21,23 @@ npm run typecheck  # TypeScript-Prüfung
 1. **Planung** – Flughafensuche (Name, Stadt, IATA, ICAO; ~4.000 Linienflughäfen), Flugzeugwahl,
    Zielvorschläge für 25 min bis 3 h Lernzeit.
 2. **Ticket** – Name und Geburtsdatum werden einmalig eingegeben und dauerhaft lokal gespeichert.
-   Sitzplatzwahl, Bordkarte mit QR-Code und Einlöse-Animation.
-3. **Lernflug** – 3D-Globus mit Tag/Nacht, Live-Flugdaten, verbleibende Lernzeit, Pause/Weiter
-   (Leertaste), Beenden. Die Zeit läuft driftfrei, auch bei Tab-Wechsel.
+   Fensterplatz wird automatisch vergeben (änderbar), Bordkarte mit QR-Code und Einlöse-Animation.
+3. **Lernflug** – animierte Comic-Karte (Länder, Grenzen, Wälder, Berge, Wolken, Wellen) mit
+   animiertem Flugzeug, Kondensstreifen und Schatten. Kamera folgt dem Flugzeug (zoomt beim Steigen raus)
+   oder zeigt die ganze Route. Verbleibende Lernzeit, Pause/Weiter (Leertaste), Beenden.
 4. **Ankunft & Logbuch** – Zusammenfassung, gesamte Lernzeit, Strecken und Länder (LocalStorage).
 
 Zum Ausprobieren lässt sich die Zeit mit `?speed=60` in der URL beschleunigen.
+
+### Hintergrundbetrieb
+
+- Die Flugzeit hängt an der echten Uhr (`Date.now()`), nicht an Animation-Frames. Tab wechseln,
+  Handy sperren oder Browser schließen ist egal: Beim Zurückkommen steht der Flug genau dort, wo er
+  nach der vergangenen Zeit sein muss (Stand wird laufend in LocalStorage gesichert).
+- Restzeit im Tab-Titel, Landungs-Ton und Benachrichtigung (Erlaubnis wird beim Ticket-Einlösen erfragt).
+- Installierbar als App (PWA, Service Worker mit Offline-Cache).
+- Hinweis: Mobile Browser frieren JavaScript im Hintergrund ein – die Zeit läuft trotzdem korrekt weiter,
+  die Landungs-Benachrichtigung kommt dann aber erst, wenn die App wieder geöffnet wird.
 
 ## Architektur
 
@@ -36,8 +49,9 @@ Zum Ausprobieren lässt sich die Zeit mit `?speed=60` in der URL beschleunigen.
 | Lernzeit-Vorschläge | `src/sim/studyRoutes.ts` |
 | FlightRouteCalculator | `src/sim/FlightRouteCalculator.ts` |
 | FlightSimulationEngine | `src/sim/FlightSimulationEngine.ts`, `src/sim/flightProfile.ts` |
-| GlobeVisualization / AircraftModel | `src/globe/*` |
-| FlightDashboard / TimeController / LandingSequence | `src/features/flight/*` |
+| Karte (WebGL, three.js) / Sprites | `src/map/MapRenderer.ts`, `src/map/sprites.ts` |
+| FlightView / TimeController / ArrivalOverlay | `src/features/flight/*` |
+| Hintergrund (Ton, Benachrichtigung) | `src/lib/background.ts`, `public/sw.js` |
 | FlightHistory / StatisticsDashboard | `src/store/historyStore.ts`, `src/features/logbook/*` |
 
 Die Flugphysik ist ein vereinfachtes, deterministisches Leistungsmodell je Flugzeugtyp
@@ -48,4 +62,6 @@ verwendet oder vorgetäuscht.
 
 - Flughäfen und Pisten: [OurAirports](https://ourairports.com/data/) (Public Domain),
   aufbereitet mit `npm run data:airports` (`scripts/build-airports.mjs`).
-- Erdtexturen: NASA Blue Marble / Black Marble (Public Domain).
+- Länder, Küsten, Grenzen: [Natural Earth](https://www.naturalearthdata.com/) 1:50m über `world-atlas`
+  (Public Domain), aufbereitet mit `npm run data:map` (`scripts/build-map.mjs`).
+- Vegetation/Relief für die Kartenfarben: NASA Blue Marble (Public Domain).

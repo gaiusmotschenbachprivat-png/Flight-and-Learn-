@@ -82,7 +82,7 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <Panel className="p-4 sm:p-6">
-        <StepHeader eyebrow="Schritt 2" title="Wähle deinen Sitzplatz">
+        <StepHeader eyebrow="Sitzplatz" title="Wähle deinen Platz">
           {spec.name} · Tippe auf einen freien Platz – die Klasse ergibt sich aus der Reihe ({sel ? CABIN_NAMES[sel.cabin] : CABIN_NAMES[cabin]}).
         </StepHeader>
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -150,7 +150,7 @@ export function SeatSelection({ onDone }: { onDone: () => void }) {
             <Info label="Gang" value={String(counts.aisle)} />
           </div>
           <Button size="lg" className="mt-5 w-full" iconRight="check" disabled={!sel} onClick={confirm}>
-            Sitzplatz bestätigen & Ticket ausstellen
+            Diesen Platz nehmen
           </Button>
         </Panel>
       </div>

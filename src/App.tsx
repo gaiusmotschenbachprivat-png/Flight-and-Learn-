@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import { AirportDatabase } from './data/airportDatabase'
-import { GlobeVisualization, useGlobe } from './globe/GlobeVisualization'
+import { MapVisualization, useMap } from './map/MapVisualization'
 import { useApp } from './store/appStore'
 import { engineFor, useActiveEngine } from './store/simulation'
 import { createPlanNow, validateSelection } from './sim/FlightPlanner'
@@ -34,7 +34,7 @@ export default function App() {
   const go = useApp((s) => s.go)
   const draft = useApp((s) => s.draft)
   const wide = useMediaQuery('(min-width: 1100px)')
-  const globeError = useGlobe((s) => s.error)
+  const mapError = useMap((s) => s.error)
 
   const load = () => {
     setDbState('loading')
@@ -68,27 +68,19 @@ export default function App() {
     }
   }, [dbState, screen, draft])
   const activeEngine = useActiveEngine()
-  const globeEngine = screen === 'plan' ? previewEngine : screen === 'logbook' ? null : activeEngine
+  const mapEngine = screen === 'plan' ? previewEngine : screen === 'logbook' ? null : activeEngine
 
-  const stage = screen === 'flight' ? 'flight' : screen === 'plan' && !previewEngine ? 'ambient' : 'preview'
-  const viewShift = screen === 'plan' && wide ? (previewEngine ? 0.035 : 0.17) : 0
-  const dim = screen === 'plan' || screen === 'flight' ? 1 : screen === 'logbook' ? 0.35 : 0.5
+  const stage = screen === 'flight' ? 'flight' : mapEngine ? 'preview' : 'ambient'
+  const viewShift = screen === 'plan' && wide ? (previewEngine ? 0.02 : 0.14) : 0
+  // non-map screens sit on a softly dimmed map
+  const dim = screen === 'plan' || screen === 'flight' ? 0 : screen === 'logbook' ? 0.7 : 0.55
 
   return (
-    <div className="noise relative h-full w-full overflow-hidden bg-ink-950">
+    <div className="relative h-full w-full overflow-hidden bg-ink-950">
       <div className="absolute inset-0">
-        <GlobeVisualization engine={globeEngine} stage={stage} viewShift={viewShift} dim={dim} />
+        <MapVisualization engine={mapEngine} stage={stage} viewShift={viewShift} focus={screen === 'plan' ? draft.origin : null} />
       </div>
-      {/* vignette for legibility */}
-      <div
-        className="pointer-events-none absolute inset-0 transition-opacity duration-700"
-        style={{
-          background:
-            screen === 'flight'
-              ? 'radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(4,7,13,0.7) 100%)'
-              : 'radial-gradient(110% 90% at 70% 45%, transparent 35%, rgba(4,7,13,0.85) 100%), linear-gradient(90deg, rgba(4,7,13,0.55), transparent 55%)',
-        }}
-      />
+      <div className="pointer-events-none absolute inset-0 bg-ink-950 transition-opacity duration-700" style={{ opacity: dim }} />
 
       <div className="relative z-10 flex h-full flex-col">
         <TopBar />
@@ -132,8 +124,8 @@ export default function App() {
           )}
         </main>
       </div>
-      {globeError && (
-        <div className="absolute bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-warn/30 bg-ink-900/90 px-4 py-2 text-xs text-warn">{globeError}</div>
+      {mapError && (
+        <div className="absolute bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-warn/30 bg-ink-900/90 px-4 py-2 text-xs text-warn">{mapError}</div>
       )}
     </div>
   )

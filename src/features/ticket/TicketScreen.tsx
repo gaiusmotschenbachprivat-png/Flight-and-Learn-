@@ -6,7 +6,9 @@ import { useProfile } from '../../store/profileStore'
 import { engineFor, useActiveEngine } from '../../store/simulation'
 import { retimeForTakeoffNow } from '../../sim/FlightPlanner'
 import { AIRCRAFT } from '../../data/aircraft'
-import { boardingGroupFor } from '../../data/seatMap'
+import { boardingGroupFor, buildSeatMap } from '../../data/seatMap'
+import type { FlightPlan, SeatAssignment } from '../../types'
+import { requestNotifications } from '../../lib/background'
 import { formatDuration } from '../../lib/time'
 import { Badge, Button, Panel } from '../../components/ui'
 import { Icon } from '../../components/Icon'
@@ -24,13 +26,22 @@ export function TicketScreen() {
   const setSeat = useApp((s) => s.setSeat)
   const engine = useActiveEngine()
   const [editProfile, setEditProfile] = useState(false)
+  const [pickSeat, setPickSeat] = useState(false)
   const study = engine?.sessionDuration ?? 0
+
+  // Just sit down: a free window seat is assigned automatically (can be changed).
+  useEffect(() => {
+    if (!seat) {
+      const auto = autoSeat(plan)
+      if (auto) setSeat(auto)
+    }
+  }, [seat, plan, setSeat])
 
   useEffect(() => {
     if (profile && seat && !pass) setPass(makeBoardingPass(plan, profile, seat, boardingGroupFor(seat, plan.aircraftId), AIRCRAFT[plan.aircraftId].boardingMinutes))
   }, [profile, seat, pass, plan, setPass])
 
-  const step = !profile || editProfile ? 'profile' : !seat ? 'seat' : 'pass'
+  const step = !profile || editProfile ? 'profile' : pickSeat || !seat ? 'seat' : 'pass'
 
   return (
     <div className="h-full overflow-y-auto">
@@ -70,9 +81,11 @@ export function TicketScreen() {
                 <span>
                   Sitz <span className="text-white">{seat.id}</span>
                 </span>
-                <button className="text-accent hover:underline" onClick={() => setSeat(null)}>
-                  ändern
-                </button>
+                {!pickSeat && (
+                  <button className="text-accent hover:underline" onClick={() => setPickSeat(true)}>
+                    anderen Platz wählen
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -81,7 +94,7 @@ export function TicketScreen() {
         <AnimatePresence mode="wait">
           <motion.div key={step} initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -18 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {step === 'profile' && <ProfileForm onDone={() => setEditProfile(false)} onCancel={profile ? () => setEditProfile(false) : undefined} />}
-            {step === 'seat' && <SeatSelection onDone={() => {}} />}
+            {step === 'seat' && <SeatSelection onDone={() => setPickSeat(false)} />}
             {step === 'pass' && pass && profile && seat && <RedeemTicket study={study} />}
           </motion.div>
         </AnimatePresence>
@@ -103,6 +116,7 @@ function RedeemTicket({ study }: { study: number }) {
 
   const start = () => {
     if (stage !== 'idle') return
+    requestNotifications()
     const at = (ms: number, fn: () => void) => timers.current.push(window.setTimeout(fn, ms))
     setStage('scan')
     at(1700, () => setStage('ok'))
@@ -142,4 +156,19 @@ function RedeemTicket({ study }: { study: number }) {
       </div>
     </Panel>
   )
+}
+
+function autoSeat(plan: FlightPlan): SeatAssignment | null {
+  const rows = buildSeatMap(plan.aircraftId, plan.id)
+  const pick = rows
+    .filter((r) => r.cabin === 'Y' && !r.exit)
+    .flatMap((r) => r.seats)
+    .filter((s) => !s.occupied && s.position === 'window')
+    .sort((a, b) => a.row - b.row)[0]
+  if (!pick) return null
+  const { occupied: _o, col: _c, category: _cat, ...seat } = pick
+  void _o
+  void _c
+  void _cat
+  return seat
 }
