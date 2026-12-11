@@ -1,13 +1,13 @@
-// Unlock, first-time setup (passphrase + starting balances) and restore from a backup file.
+// Start screens: first-time setup (starting balances), restore from a backup file, and the one-time
+// conversion of data from the earlier password version.
 import { useRef, useState } from 'react'
 import { initialDB } from '../db/defaults'
 import { parseBackupFile, readBackup, wipeAll, type BackupFile } from '../db/persistence'
 import { useStore } from '../db/store'
-import { passphraseScore } from '../lib/crypto'
 import { today } from '../lib/dates'
 import { fmtDateTime } from '../lib/format'
 import { Logo } from '../ui/icons'
-import { Button, Field, MoneyInput, Note, NumberInput, Progress, TextInput, cx } from '../ui/kit'
+import { Button, Field, MoneyInput, Note, NumberInput, TextInput, cx } from '../ui/kit'
 
 async function requestPersistence() {
   try {
@@ -32,19 +32,9 @@ function Frame({ children, wide }: { children: React.ReactNode; wide?: boolean }
   )
 }
 
-function PassStrength({ value }: { value: string }) {
-  const s = passphraseScore(value)
-  const label = ['sehr schwach', 'schwach', 'mittel', 'gut', 'stark'][s]
-  return (
-    <div className="mt-2 flex items-center gap-3">
-      <Progress value={(s + (value.length ? 0.5 : 0)) / 4.5} tone={s >= 3 ? 'pos' : s >= 2 ? 'gold' : 'neg'} />
-      <span className="w-20 shrink-0 text-right text-[11px] text-faint">{value ? label : ''}</span>
-    </div>
-  )
-}
-
-function Unlock() {
-  const unlock = useStore((s) => s.unlock)
+/** Data saved by the earlier version is still protected by the old password: convert once. */
+function Legacy() {
+  const convert = useStore((s) => s.convert)
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -56,7 +46,7 @@ function Unlock() {
     setBusy(true)
     setErr(null)
     try {
-      await unlock(pw)
+      await convert(pw)
       void requestPersistence()
     } catch (x) {
       setErr((x as Error).message)
@@ -66,13 +56,13 @@ function Unlock() {
   return (
     <Frame>
       <form onSubmit={submit} className="rounded-2xl border border-line bg-surface p-5">
-        <Field label="Passwort" error={err}>
+        <p className="mb-4 text-[13px] leading-relaxed text-muted">WEALTH braucht kein Passwort mehr. Deine vorhandenen Daten sind noch mit dem alten Passwort verschlüsselt – gib es ein letztes Mal ein, danach öffnet sich die App direkt.</p>
+        <Field label="Bisheriges Passwort" error={err}>
           <TextInput type="password" autoComplete="current-password" autoFocus value={pw} onChange={setPw} placeholder="Dein WEALTH-Passwort" />
         </Field>
         <Button type="submit" variant="primary" className="mt-4 w-full" disabled={busy || !pw}>
-          {busy ? 'Entschlüssele …' : 'Entsperren'}
+          {busy ? 'Stelle um …' : 'Umstellen und öffnen'}
         </Button>
-        <div className="mt-3 text-center text-[11.5px] text-faint">Deine Daten werden lokal mit AES-256 verschlüsselt.</div>
       </form>
       <div className="mt-4 text-center">
         <button className="text-xs text-muted hover:text-ink" onClick={() => setForgot((v) => !v)}>
@@ -81,8 +71,8 @@ function Unlock() {
       </div>
       {forgot && (
         <div className="mt-3 space-y-3 rounded-2xl border border-line bg-surface p-4 text-[13px] leading-relaxed text-muted">
-          <p>Das Passwort wird nirgends gespeichert und kann nicht wiederhergestellt werden – nur so sind deine Daten wirklich geschützt.</p>
-          <p>Du kannst die lokalen Daten löschen und anschließend eine Sicherungsdatei wiederherstellen oder neu beginnen.</p>
+          <p>Das alte Passwort wurde nirgends gespeichert und kann nicht wiederhergestellt werden.</p>
+          <p>Du kannst die lokalen Daten löschen und anschließend eine Sicherungsdatei wiederherstellen oder neu beginnen – dann ohne Passwort.</p>
           <Field label='Zum Löschen „LÖSCHEN“ eingeben'>
             <TextInput value={confirmWipe} onChange={setConfirmWipe} />
           </Field>
@@ -105,9 +95,7 @@ function Unlock() {
 
 function Setup() {
   const create = useStore((s) => s.create)
-  const [step, setStep] = useState<'welcome' | 'password' | 'balances' | 'restore'>('welcome')
-  const [pw, setPw] = useState('')
-  const [pw2, setPw2] = useState('')
+  const [step, setStep] = useState<'welcome' | 'balances' | 'restore'>('welcome')
   const [name, setName] = useState('')
   const [age, setAge] = useState<number | null>(21)
   const [b, setB] = useState({ giro: 550 as number | null, trCash: 1150 as number | null, trDepot: 0 as number | null, deka: 350 as number | null })
@@ -118,13 +106,12 @@ function Setup() {
   const [backup, setBackup] = useState<BackupFile | null>(null)
   const [bpw, setBpw] = useState('')
 
-  const pwOk = pw.length >= 10 && pw === pw2
   const finish = async () => {
     setBusy(true)
     setErr(null)
     try {
       const db = initialDB({ displayName: name, date: today(), giro: b.giro ?? 0, trCash: b.trCash ?? 0, trDepot: b.trDepot ?? 0, deka: b.deka ?? 0, currentAge: age ?? 21 })
-      await create(pw, db)
+      await create(db)
       void requestPersistence()
       window.location.hash = '#/dashboard'
     } catch (x) {
@@ -138,7 +125,7 @@ function Setup() {
     setErr(null)
     try {
       const db = await readBackup(backup, backup.encrypted ? bpw : null)
-      await create(pw, db)
+      await create(db)
       void requestPersistence()
     } catch (x) {
       setErr((x as Error).message)
@@ -153,12 +140,12 @@ function Setup() {
           <h1 className="text-lg font-semibold">Willkommen</h1>
           <p className="text-sm leading-relaxed text-ink-2">WEALTH ist dein persönliches Finanz-Cockpit: Konten, Sparplan, Investments, Ziele und Prognosen an einem Ort.</p>
           <ul className="space-y-2 text-[13px] leading-relaxed text-muted">
-            <li>• Alle Daten bleiben auf diesem Gerät und werden mit deinem Passwort verschlüsselt (AES-256-GCM, PBKDF2 mit 600.000 Iterationen).</li>
+            <li>• Alle Daten bleiben auf diesem Gerät und werden dort verschlüsselt gespeichert (AES-256-GCM). Kein Passwort nötig – schütze dein Gerät mit Code bzw. Face ID.</li>
             <li>• Keine Bank-Passwörter, PINs oder TANs – Umsätze kommen per CSV-Export deiner Bank oder manuell.</li>
-            <li>• Keine Übertragung an Dritte, kein Tracking. Für andere Geräte nutzt du die verschlüsselte Sicherungsdatei.</li>
+            <li>• Keine Übertragung an Dritte, kein Tracking. Für andere Geräte nutzt du die Sicherungsdatei.</li>
           </ul>
           <div className="flex flex-col gap-2 pt-2 sm:flex-row">
-            <Button variant="primary" className="flex-1" onClick={() => setStep('password')}>
+            <Button variant="primary" className="flex-1" onClick={() => setStep('balances')}>
               Neu einrichten
             </Button>
             <Button className="flex-1" onClick={() => setStep('restore')}>
@@ -168,21 +155,6 @@ function Setup() {
         </div>
       </Frame>
     )
-
-  const passwordFields = (
-    <>
-      <Field label="Passwort (mind. 10 Zeichen)" hint="Am besten eine Passphrase aus mehreren Wörtern.">
-        <TextInput type="password" autoComplete="new-password" value={pw} onChange={setPw} autoFocus />
-      </Field>
-      <PassStrength value={pw} />
-      <Field label="Passwort wiederholen" error={pw2 && pw !== pw2 ? 'Die Passwörter stimmen nicht überein.' : null} className="mt-4">
-        <TextInput type="password" autoComplete="new-password" value={pw2} onChange={setPw2} />
-      </Field>
-      <Note tone="warn" className="mt-4">
-        Ohne dieses Passwort sind die Daten nicht wiederherstellbar. Bewahre es sicher auf (z. B. im Passwortmanager).
-      </Note>
-    </>
-  )
 
   if (step === 'restore')
     return (
@@ -216,38 +188,13 @@ function Setup() {
               <TextInput type="password" value={bpw} onChange={setBpw} />
             </Field>
           )}
-          {backup && (
-            <div className="border-t border-line pt-4">
-              <div className="mb-3 text-sm font-medium">Neues Passwort für dieses Gerät</div>
-              {passwordFields}
-            </div>
-          )}
           {err && <Note tone="neg">{err}</Note>}
           <div className="flex gap-2 pt-1">
             <Button variant="ghost" onClick={() => setStep('welcome')}>
               Zurück
             </Button>
-            <Button variant="primary" className="flex-1" disabled={!backup || !pwOk || busy || (backup.encrypted && !bpw)} onClick={restore}>
+            <Button variant="primary" className="flex-1" disabled={!backup || busy || (backup.encrypted && !bpw)} onClick={restore}>
               {busy ? 'Stelle wieder her …' : 'Wiederherstellen'}
-            </Button>
-          </div>
-        </div>
-      </Frame>
-    )
-
-  if (step === 'password')
-    return (
-      <Frame wide>
-        <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <div className="mb-1 text-xs text-faint">Schritt 1 von 2</div>
-          <h1 className="mb-4 text-lg font-semibold">Passwort festlegen</h1>
-          {passwordFields}
-          <div className="mt-5 flex gap-2">
-            <Button variant="ghost" onClick={() => setStep('welcome')}>
-              Zurück
-            </Button>
-            <Button variant="primary" className="flex-1" disabled={!pwOk} onClick={() => setStep('balances')}>
-              Weiter
             </Button>
           </div>
         </div>
@@ -257,7 +204,6 @@ function Setup() {
   return (
     <Frame wide>
       <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-        <div className="mb-1 text-xs text-faint">Schritt 2 von 2</div>
         <h1 className="mb-1 text-lg font-semibold">Aktuelle Stände</h1>
         <p className="mb-5 text-[13px] leading-relaxed text-muted">Vorausgefüllt mit deinen Angaben – bitte mit den heutigen Kontoständen abgleichen. Alles lässt sich später ändern.</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -285,11 +231,11 @@ function Setup() {
         </Note>
         {err && <Note tone="neg" className="mt-3">{err}</Note>}
         <div className="mt-5 flex gap-2">
-          <Button variant="ghost" onClick={() => setStep('password')}>
+          <Button variant="ghost" onClick={() => setStep('welcome')}>
             Zurück
           </Button>
           <Button variant="primary" className="flex-1" disabled={busy} onClick={finish}>
-            {busy ? 'Verschlüssele …' : 'WEALTH starten'}
+            {busy ? 'Richte ein …' : 'WEALTH starten'}
           </Button>
         </div>
       </div>
@@ -297,7 +243,7 @@ function Setup() {
   )
 }
 
-export function LockScreen() {
+export function StartScreen() {
   const status = useStore((s) => s.status)
   const error = useStore((s) => s.error)
   if (status === 'error')
@@ -306,5 +252,5 @@ export function LockScreen() {
         <Note tone="neg">{error}</Note>
       </Frame>
     )
-  return status === 'new' ? <Setup /> : <Unlock />
+  return status === 'new' ? <Setup /> : <Legacy />
 }

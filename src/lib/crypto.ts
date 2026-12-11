@@ -1,9 +1,10 @@
-// Client-side encryption: PBKDF2-SHA-256 (600.000 iterations) → AES-GCM-256.
-// The key exists only in memory while the app is unlocked; nothing is ever sent to a server.
+// Client-side encryption with AES-GCM-256.
+// App data: a random, non-extractable device key kept in IndexedDB (no password needed).
+// Backup files: optional password → PBKDF2-SHA-256 (600.000 iterations). Nothing is sent to a server.
 export interface Sealed {
   v: 1
   alg: 'AES-GCM'
-  kdf: 'PBKDF2-SHA256'
+  kdf: 'PBKDF2-SHA256' | 'device'
   iter: number
   salt: string
   iv: string
@@ -37,10 +38,15 @@ export async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 
-export async function seal(key: CryptoKey, salt: Uint8Array, data: unknown, iterations = PBKDF2_ITERATIONS): Promise<Sealed> {
+/** Random AES-GCM key that cannot be exported from the browser (stored as a CryptoKey object in IndexedDB). */
+export function generateDeviceKey(): Promise<CryptoKey> {
+  return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+}
+
+export async function seal(key: CryptoKey, salt: Uint8Array, data: unknown, iterations = PBKDF2_ITERATIONS, kdf: Sealed['kdf'] = 'PBKDF2-SHA256'): Promise<Sealed> {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(data)))
-  return { v: 1, alg: 'AES-GCM', kdf: 'PBKDF2-SHA256', iter: iterations, salt: toB64(salt), iv: toB64(iv), ct: toB64(ct) }
+  return { v: 1, alg: 'AES-GCM', kdf, iter: iterations, salt: toB64(salt), iv: toB64(iv), ct: toB64(ct) }
 }
 
 /** Throws if the key is wrong or the data was tampered with (GCM authentication). */

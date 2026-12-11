@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { deleteSnapshot, listSnapshots, makeBackup, parseBackupFile, readBackup, readSnapshot, unlockVault, wipeAll, type BackupFile, type SnapshotInfo } from '../db/persistence'
+import { deleteSnapshot, listSnapshots, makeBackup, parseBackupFile, readBackup, readSnapshot, wipeAll, type BackupFile, type SnapshotInfo } from '../db/persistence'
 import { currentSession, update, useDB, useStore } from '../db/store'
-import { passphraseScore } from '../lib/crypto'
 import { downloadBlob, stamp } from '../lib/download'
 import { fmtDate, fmtDateTime, fmtPct } from '../lib/format'
 import { pdfReport, TABLE_LABEL, tableCSV, workbook, type TableId } from '../domain/exports'
@@ -13,58 +12,27 @@ type Tab = (typeof TABS)[number]
 
 function Security() {
   const db = useDB()
-  const [old, setOld] = useState('')
-  const [pw, setPw] = useState('')
-  const [pw2, setPw2] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
   const [persisted, setPersisted] = useState<boolean | null>(null)
   useEffect(() => {
     navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null))
   }, [])
-  const change = async () => {
-    setBusy(true)
-    setErr(null)
-    try {
-      await unlockVault(old)
-      await useStore.getState().changePassphrase(pw)
-      toast('Passwort geändert – alle Daten und Wiederherstellungspunkte neu verschlüsselt')
-      setOld('')
-      setPw('')
-      setPw2('')
-    } catch (e) {
-      setErr((e as Error).message === 'Passwort falsch.' ? 'Das aktuelle Passwort ist falsch.' : (e as Error).message)
-    }
-    setBusy(false)
-  }
   return (
     <Grid cols="lg:grid-cols-2">
-      <Card title="Schutz">
+      <Card title="Privatsphäre">
         <Toggle checked={db.settings.hideAmounts} onChange={(v) => update((d) => void (d.settings.hideAmounts = v))} label="Beträge verbergen" hint="Für unterwegs: alle Beträge werden als ••• angezeigt." />
-        <div className="mt-4 grid grid-cols-2 items-end gap-3">
-          <Field label="Automatisch sperren nach">
-            <Select value={String(db.settings.autoLockMinutes)} onChange={(v) => update((d) => void (d.settings.autoLockMinutes = Number(v)))} options={[1, 2, 5, 10, 15, 30].map((m) => ({ value: String(m), label: `${m} Min. Inaktivität` }))} />
-          </Field>
-          <Button onClick={() => useStore.getState().lock()}>Jetzt sperren</Button>
-        </div>
         <div className="mt-5 space-y-1.5 text-[13px] leading-relaxed text-muted">
-          <p>• Verschlüsselung: AES-256-GCM, Schlüssel per PBKDF2-SHA-256 (600.000 Iterationen) aus deinem Passwort – nur im Arbeitsspeicher, nie gespeichert.</p>
+          <p>• Kein App-Passwort: WEALTH öffnet sich direkt. Schütze dein Gerät mit Code bzw. Face ID – wer dein entsperrtes Gerät hat, sieht deine Finanzdaten.</p>
+          <p>• Verschlüsselung: AES-256-GCM mit einem zufälligen Geräteschlüssel, den der Browser nicht herausgibt. Die Daten sind nur in diesem Browser auf diesem Gerät lesbar.</p>
           <p>• Speicherort: IndexedDB dieses Browsers. Keine Server, kein Tracking, keine externen Schriften oder Skripte (Content-Security-Policy: nur eigene Quelle).</p>
           <p>• Keine Bank-Zugangsdaten, PINs oder TANs – die App fragt sie nie ab.</p>
           <p>• Übertragung der App selbst: HTTPS (GitHub Pages). Deine Finanzdaten verlassen das Gerät nur als Datei, die du selbst exportierst.</p>
         </div>
-        <div className="mt-4 flex items-center gap-2 text-xs text-faint">
+      </Card>
+      <Card title="Speicher">
+        <div className="flex items-center gap-2 text-[13px] text-muted">
           Dauerhafter Speicher: {persisted === null ? 'unbekannt' : persisted ? <Badge tone="pos">gewährt</Badge> : <Badge tone="warn">nicht gewährt</Badge>}
         </div>
-        {persisted === false && <p className="mt-2 text-xs text-faint">iPhone/iPad: Über „Teilen → Zum Home-Bildschirm“ installieren, damit Safari die Daten nicht nach längerer Nichtnutzung löscht. Regelmäßig sichern.</p>}
-      </Card>
-      <Card title="Passwort ändern">
-        <div className="space-y-3.5">
-          <Field label="Aktuelles Passwort"><TextInput type="password" autoComplete="current-password" value={old} onChange={setOld} /></Field>
-          <Field label="Neues Passwort (mind. 10 Zeichen)" hint={pw ? `Stärke: ${['sehr schwach', 'schwach', 'mittel', 'gut', 'stark'][passphraseScore(pw)]}` : undefined}><TextInput type="password" autoComplete="new-password" value={pw} onChange={setPw} /></Field>
-          <Field label="Neues Passwort wiederholen" error={pw2 && pw !== pw2 ? 'Stimmt nicht überein.' : err}><TextInput type="password" autoComplete="new-password" value={pw2} onChange={setPw2} /></Field>
-          <Button variant="primary" disabled={busy || !old || pw.length < 10 || pw !== pw2} onClick={change}>{busy ? 'Verschlüssele neu …' : 'Passwort ändern'}</Button>
-        </div>
+        <p className="mt-3 text-xs leading-relaxed text-faint">iPhone/iPad: Über „Teilen → Zum Home-Bildschirm“ installieren, damit Safari die Daten nicht nach längerer Nichtnutzung löscht. Werden die Website-Daten des Browsers gelöscht, sind auch die WEALTH-Daten weg – deshalb regelmäßig eine Sicherung erstellen (Reiter „Sicherung &amp; Export“).</p>
       </Card>
     </Grid>
   )
@@ -75,7 +43,7 @@ function Data() {
   const confirm = useConfirm()
   const fileRef = useRef<HTMLInputElement>(null)
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([])
-  const [mode, setMode] = useState<'app' | 'separate' | 'plain'>('app')
+  const [mode, setMode] = useState<'separate' | 'plain'>('separate')
   const [bpw, setBpw] = useState('')
   const [busy, setBusy] = useState(false)
   const [restore, setRestore] = useState<BackupFile | null>(null)
@@ -91,7 +59,6 @@ function Data() {
       let pass: string | null = null
       if (mode !== 'plain') {
         if (!bpw) throw new Error('Passwort eingeben')
-        if (mode === 'app') await unlockVault(bpw)
         pass = bpw
       }
       await useStore.getState().flush()
@@ -101,7 +68,7 @@ function Data() {
       toast('Sicherung erstellt')
       setBpw('')
     } catch (e) {
-      toast((e as Error).message === 'Passwort falsch.' ? 'Das App-Passwort ist falsch.' : (e as Error).message, 'err')
+      toast((e as Error).message, 'err')
     }
     setBusy(false)
   }
@@ -139,12 +106,12 @@ function Data() {
         <Card title="Sicherung erstellen" sub={db.settings.lastBackupAt ? `Letzte Sicherung: ${fmtDateTime(db.settings.lastBackupAt)}` : 'Noch keine Sicherung erstellt'}>
           <div className="space-y-3.5">
             <Field label="Verschlüsselung">
-              <Select value={mode} onChange={setMode} options={[{ value: 'app', label: 'Mit meinem App-Passwort (empfohlen)' }, { value: 'separate', label: 'Mit separatem Passwort' }, { value: 'plain', label: 'Unverschlüsselt (nicht empfohlen)' }]} />
+              <Select value={mode} onChange={setMode} options={[{ value: 'separate', label: 'Mit Passwort verschlüsselt (empfohlen)' }, { value: 'plain', label: 'Unverschlüsselt' }]} />
             </Field>
-            {mode !== 'plain' && <Field label={mode === 'app' ? 'App-Passwort zur Bestätigung' : 'Passwort für die Sicherung'}><TextInput type="password" value={bpw} onChange={setBpw} /></Field>}
-            {mode === 'plain' && <Note tone="warn">Die Datei enthält alle Finanzdaten im Klartext. Nur für den Umzug in eine andere Software verwenden und danach löschen.</Note>}
+            {mode !== 'plain' && <Field label="Passwort nur für diese Sicherungsdatei" hint="Wird nicht gespeichert – ohne es lässt sich die Datei nicht öffnen."><TextInput type="password" autoComplete="new-password" value={bpw} onChange={setBpw} /></Field>}
+            {mode === 'plain' && <Note tone="warn">Die Datei enthält alle Finanzdaten im Klartext. Nicht in Cloud-Speichern oder per Mail weitergeben.</Note>}
             <Button variant="primary" disabled={busy || (mode !== 'plain' && !bpw)} onClick={backup}>Sicherung herunterladen</Button>
-            <p className="text-xs leading-relaxed text-faint">Die Sicherungsdatei ist auch der Weg auf ein zweites Gerät: dort „Sicherung wiederherstellen“ wählen. Ablage z. B. in iCloud Drive – verschlüsselt ist sie dort ohne dein Passwort unlesbar.</p>
+            <p className="text-xs leading-relaxed text-faint">Die Sicherungsdatei ist auch der Weg auf ein zweites Gerät: dort „Sicherung wiederherstellen“ wählen. Ablage z. B. in iCloud Drive – mit Passwort verschlüsselt ist sie dort für niemanden sonst lesbar.</p>
           </div>
           <div className="mt-4 border-t border-line pt-4">
             <Field label="Erinnerung an Sicherung alle">

@@ -1,9 +1,10 @@
-// App state: lock status, the decrypted database (in memory only while unlocked) and autosave.
+// App state: startup status, the decrypted database in memory and autosave.
 import { create } from 'zustand'
 import type { WealthDB } from './schema'
-import { changePassphrase, createVault, hasVault, saveVault, unlockVault, writeSnapshot, type Session } from './persistence'
+import { convertPasswordVault, createVault, openVault, saveVault, vaultMode, writeSnapshot, type Session } from './persistence'
 
-type Status = 'loading' | 'new' | 'locked' | 'unlocked' | 'error'
+/** 'legacy' = data from the earlier password version that still needs a one-time conversion */
+type Status = 'loading' | 'new' | 'legacy' | 'unlocked' | 'error'
 
 interface State {
   status: Status
@@ -13,15 +14,14 @@ interface State {
   lastSavedAt: string | null
   saveError: string | null
   init: () => Promise<void>
-  create: (passphrase: string, db: WealthDB) => Promise<void>
-  unlock: (passphrase: string) => Promise<void>
-  lock: () => void
+  create: (db: WealthDB) => Promise<void>
+  /** one-time conversion of a password vault from the earlier version */
+  convert: (passphrase: string) => Promise<void>
   /** applies a change to a deep copy and schedules an encrypted save */
   update: (recipe: (draft: WealthDB) => void) => void
   /** replaces the whole database (restore, import) and saves immediately */
   replace: (db: WealthDB) => Promise<void>
   flush: () => Promise<void>
-  changePassphrase: (next: string) => Promise<void>
   snapshot: () => Promise<void>
 }
 
@@ -59,31 +59,28 @@ export const useStore = create<State>((set, get) => {
     saveError: null,
     async init() {
       try {
-        set({ status: (await hasVault()) ? 'locked' : 'new' })
+        const mode = await vaultMode()
+        if (mode === 'none') return set({ status: 'new' })
+        if (mode === 'password') return set({ status: 'legacy' })
+        const r = await openVault()
+        session = r.session
+        set({ status: 'unlocked', db: r.db, error: null })
+        void writeSnapshot(r.session, r.db)
       } catch (e) {
         console.error(e)
-        set({ status: 'error', error: 'Der lokale Speicher (IndexedDB) ist in diesem Browser nicht verfügbar. Im privaten Modus funktioniert WEALTH nicht.' })
+        set({ status: 'error', error: e instanceof Error && e.message.startsWith('Die lokalen Daten') ? `${e.message} Bitte eine Sicherungsdatei wiederherstellen.` : 'Der lokale Speicher (IndexedDB) ist in diesem Browser nicht verfügbar. Im privaten Modus funktioniert WEALTH nicht.' })
       }
     },
-    async create(passphrase, db) {
-      session = await createVault(passphrase, db)
+    async create(db) {
+      session = await createVault(db)
       await writeSnapshot(session, db)
       set({ status: 'unlocked', db, lastSavedAt: new Date().toISOString() })
     },
-    async unlock(passphrase) {
-      const r = await unlockVault(passphrase)
+    async convert(passphrase) {
+      const r = await convertPasswordVault(passphrase)
       session = r.session
       set({ status: 'unlocked', db: r.db, error: null })
       void writeSnapshot(r.session, r.db)
-    },
-    lock() {
-      if (pending) void persist()
-      // give a pending save the chance to finish before dropping the key
-      const s = session
-      setTimeout(() => {
-        if (session === s) session = null
-      }, 1500)
-      set({ status: 'locked', db: null })
     },
     update(recipe) {
       const db = get().db
@@ -103,12 +100,6 @@ export const useStore = create<State>((set, get) => {
       if (timer) clearTimeout(timer)
       if (pending) await persist()
     },
-    async changePassphrase(next) {
-      const db = get().db
-      if (!session || !db) return
-      await get().flush()
-      session = await changePassphrase(session, next, db)
-    },
     async snapshot() {
       const db = get().db
       if (session && db) await writeSnapshot(session, db, 'manual')
@@ -119,10 +110,10 @@ export const useStore = create<State>((set, get) => {
 /** Session accessor for restore-point reading (same key). */
 export const currentSession = () => session
 
-/** Convenience hook: the unlocked database (components below the lock screen only). */
+/** Convenience hook: the loaded database (components below the start screen only). */
 export function useDB(): WealthDB {
   const db = useStore((s) => s.db)
-  if (!db) throw new Error('Datenbank ist gesperrt.')
+  if (!db) throw new Error('Datenbank nicht geladen.')
   return db
 }
 

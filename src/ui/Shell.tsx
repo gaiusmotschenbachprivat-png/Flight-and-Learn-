@@ -38,7 +38,6 @@ function useReminders() {
 
 export function Shell({ route, children }: { route: RouteId; children: ReactNode }) {
   const hide = useStore((s) => s.db?.settings.hideAmounts ?? false)
-  const lock = useStore((s) => s.lock)
   const [more, setMore] = useState(false)
   const { backupDue, reviewDue, neverBackedUp } = useReminders()
   const [dismissed, setDismissed] = useState(false)
@@ -75,10 +74,7 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
           <SaveState />
           <div className="flex gap-1.5">
             <button onClick={toggleHide} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-muted hover:text-ink" title="Beträge verbergen">
-              <EyeIcon off={hide} /> {hide ? 'Zeigen' : 'Verbergen'}
-            </button>
-            <button onClick={lock} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-muted hover:text-ink" title="Sperren">
-              <NavIcon id="lock" /> Sperren
+              <EyeIcon off={hide} /> {hide ? 'Beträge zeigen' : 'Beträge verbergen'}
             </button>
           </div>
         </div>
@@ -96,9 +92,6 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
               <button onClick={toggleHide} aria-label="Beträge verbergen" className="flex h-9 w-9 items-center justify-center rounded-lg hover:text-ink">
                 <EyeIcon off={hide} />
               </button>
-              <button onClick={lock} aria-label="Sperren" className="flex h-9 w-9 items-center justify-center rounded-lg hover:text-ink">
-                <NavIcon id="lock" />
-              </button>
             </div>
           </div>
         </div>
@@ -106,7 +99,7 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
         {backupDue && !dismissed && (
           <div className="mx-auto max-w-[1240px] px-4 pt-4 sm:px-6 lg:px-10">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/25 bg-gold-dim/30 px-4 py-2.5 text-[13px] text-gold-soft">
-              <span>{neverBackedUp ? 'Deine Daten liegen nur auf diesem Gerät. Erstelle eine verschlüsselte Sicherung.' : 'Die letzte Sicherung ist schon eine Weile her.'}</span>
+              <span>{neverBackedUp ? 'Deine Daten liegen nur auf diesem Gerät. Erstelle eine Sicherung.' : 'Die letzte Sicherung ist schon eine Weile her.'}</span>
               <span className="flex gap-3">
                 <button className="font-medium underline-offset-2 hover:underline" onClick={() => go('einstellungen', 'daten')}>
                   Jetzt sichern

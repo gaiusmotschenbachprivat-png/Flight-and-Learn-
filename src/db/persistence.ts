@@ -1,6 +1,8 @@
 // Encrypted persistence in IndexedDB: the vault (current data) plus automatic daily snapshots
-// (restore points), and encrypted backup files for export/import.
-import { deriveKey, fromB64, isSealed, open, PBKDF2_ITERATIONS, randomSalt, seal, type Sealed } from '../lib/crypto'
+// (restore points), and backup files for export/import.
+// The data is encrypted with a random device key (no password). Vaults from the earlier
+// password version are converted once with the old password.
+import { deriveKey, fromB64, generateDeviceKey, isSealed, open, randomSalt, seal, type Sealed } from '../lib/crypto'
 import { idbDel, idbGet, idbKeys, idbSet, STORES } from '../lib/idb'
 import { today } from '../lib/dates'
 import { emptyDB } from './defaults'
@@ -16,41 +18,71 @@ export interface Session {
   key: CryptoKey
   salt: Uint8Array<ArrayBuffer>
   iter: number
+  kdf: Sealed['kdf']
 }
 
 const VAULT_KEY = 'main'
+const DEVICE_KEY = 'deviceKey'
 const KEEP_DAILY = 30
 const KEEP_MONTHLY = 36
 
-export async function hasVault(): Promise<boolean> {
-  return !!(await idbGet<VaultRecord>(STORES.vault, VAULT_KEY))
+export type VaultMode = 'none' | 'device' | 'password'
+
+export async function vaultMode(): Promise<VaultMode> {
+  const rec = await idbGet<VaultRecord>(STORES.vault, VAULT_KEY)
+  if (!rec) return 'none'
+  return rec.sealed.kdf === 'device' ? 'device' : 'password'
 }
 
-export async function createVault(passphrase: string, db: WealthDB): Promise<Session> {
-  const salt = randomSalt()
-  const key = await deriveKey(passphrase, salt)
-  const session = { key, salt, iter: PBKDF2_ITERATIONS }
+async function deviceSession(): Promise<Session> {
+  let key = await idbGet<CryptoKey>(STORES.vault, DEVICE_KEY)
+  if (!key) {
+    key = await generateDeviceKey()
+    await idbSet(STORES.vault, DEVICE_KEY, key)
+  }
+  return { key, salt: new Uint8Array(0), iter: 0, kdf: 'device' }
+}
+
+export async function createVault(db: WealthDB): Promise<Session> {
+  const session = await deviceSession()
   await saveVault(session, db)
   return session
 }
 
-export async function unlockVault(passphrase: string): Promise<{ session: Session; db: WealthDB }> {
+export async function openVault(): Promise<{ session: Session; db: WealthDB }> {
   const rec = await idbGet<VaultRecord>(STORES.vault, VAULT_KEY)
-  if (!rec) throw new Error('Kein Datentresor vorhanden.')
-  const salt = fromB64(rec.sealed.salt)
-  const key = await deriveKey(passphrase, salt, rec.sealed.iter)
+  if (!rec) throw new Error('Keine Daten vorhanden.')
+  const session = await deviceSession()
+  let data: WealthDB
+  try {
+    data = await open<WealthDB>(session.key, rec.sealed)
+  } catch {
+    throw new Error('Die lokalen Daten konnten nicht entschlüsselt werden.')
+  }
+  return { session, db: migrate(data) }
+}
+
+/** One-time conversion of a password-protected vault (earlier version) to the device key. */
+export async function convertPasswordVault(passphrase: string): Promise<{ session: Session; db: WealthDB }> {
+  const rec = await idbGet<VaultRecord>(STORES.vault, VAULT_KEY)
+  if (!rec) throw new Error('Keine Daten vorhanden.')
+  const key = await deriveKey(passphrase, fromB64(rec.sealed.salt), rec.sealed.iter)
   let data: WealthDB
   try {
     data = await open<WealthDB>(key, rec.sealed)
   } catch {
     throw new Error('Passwort falsch.')
   }
-  return { session: { key, salt, iter: rec.sealed.iter }, db: migrate(data) }
+  const old: Session = { key, salt: fromB64(rec.sealed.salt), iter: rec.sealed.iter, kdf: 'PBKDF2-SHA256' }
+  const next = await deviceSession()
+  const db = migrate(data)
+  await rekey(old, next, db)
+  return { session: next, db }
 }
 
 export async function saveVault(s: Session, db: WealthDB): Promise<string> {
   const now = new Date().toISOString()
-  const sealed = await seal(s.key, s.salt, db, s.iter)
+  const sealed = await seal(s.key, s.salt, db, s.iter, s.kdf)
   const prev = await idbGet<VaultRecord>(STORES.vault, VAULT_KEY)
   await idbSet(STORES.vault, VAULT_KEY, { sealed, createdAt: prev?.createdAt ?? now, savedAt: now } satisfies VaultRecord)
   return now
@@ -74,7 +106,7 @@ interface SnapshotRecord {
 export async function writeSnapshot(s: Session, db: WealthDB, kind: 'auto' | 'manual' = 'auto'): Promise<void> {
   const id = kind === 'auto' ? `auto-${today()}` : `manual-${new Date().toISOString()}`
   if (kind === 'auto' && (await idbGet(STORES.snapshots, id))) return
-  const sealed = await seal(s.key, s.salt, db, s.iter)
+  const sealed = await seal(s.key, s.salt, db, s.iter, s.kdf)
   await idbSet(STORES.snapshots, id, { sealed, savedAt: new Date().toISOString(), kind } satisfies SnapshotRecord)
   await pruneSnapshots()
 }
@@ -112,27 +144,24 @@ export async function readSnapshot(s: Session, id: string): Promise<WealthDB> {
 
 export const deleteSnapshot = (id: string) => idbDel(STORES.snapshots, id)
 
-/** Re-encrypts vault and all snapshots with a new passphrase. */
-export async function changePassphrase(old: Session, passphrase: string, db: WealthDB): Promise<Session> {
-  const salt = randomSalt()
-  const key = await deriveKey(passphrase, salt)
-  const next: Session = { key, salt, iter: PBKDF2_ITERATIONS }
+/** Re-encrypts vault and all snapshots with another key. */
+async function rekey(old: Session, next: Session, db: WealthDB): Promise<void> {
   for (const id of await idbKeys(STORES.snapshots)) {
     const r = await idbGet<SnapshotRecord>(STORES.snapshots, id)
     if (!r) continue
     try {
       const data = await open(old.key, r.sealed)
-      await idbSet(STORES.snapshots, id, { ...r, sealed: await seal(key, salt, data) })
+      await idbSet(STORES.snapshots, id, { ...r, sealed: await seal(next.key, next.salt, data, next.iter, next.kdf) })
     } catch {
       await idbDel(STORES.snapshots, id)
     }
   }
   await saveVault(next, db)
-  return next
 }
 
 export async function wipeAll(): Promise<void> {
   await idbDel(STORES.vault, VAULT_KEY)
+  await idbDel(STORES.vault, DEVICE_KEY)
   for (const id of await idbKeys(STORES.snapshots)) await idbDel(STORES.snapshots, id)
 }
 
@@ -146,7 +175,7 @@ export interface BackupFile {
   data?: WealthDB
 }
 
-/** Encrypted backup with its own salt; the passphrase is the app passphrase or a separate one. */
+/** Backup file: encrypted with its own password (own salt) or unencrypted. */
 export async function makeBackup(db: WealthDB, passphrase: string | null): Promise<Blob> {
   let file: BackupFile
   if (passphrase) {
