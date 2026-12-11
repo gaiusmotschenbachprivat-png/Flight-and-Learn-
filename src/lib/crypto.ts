@@ -1,6 +1,6 @@
 // Client-side encryption with AES-GCM-256.
 // App data: a random, non-extractable device key kept in IndexedDB (no password needed).
-// Backup files: optional password → PBKDF2-SHA-256 (600.000 iterations). Nothing is sent to a server.
+// No passwords. Nothing is sent to a server.
 export interface Sealed {
   v: 1
   alg: 'AES-GCM'
@@ -58,14 +58,4 @@ export async function open<T>(key: CryptoKey, s: Sealed): Promise<T> {
 export function isSealed(x: unknown): x is Sealed {
   const s = x as Sealed
   return !!s && s.v === 1 && s.alg === 'AES-GCM' && typeof s.ct === 'string' && typeof s.salt === 'string'
-}
-
-/** Rough passphrase strength 0..4 */
-export function passphraseScore(p: string): number {
-  let score = 0
-  if (p.length >= 10) score++
-  if (p.length >= 14) score++
-  if (/[a-z]/.test(p) && /[A-Z]/.test(p)) score++
-  if (/\d/.test(p) && /[^A-Za-z0-9]/.test(p)) score++
-  return Math.min(4, score)
 }

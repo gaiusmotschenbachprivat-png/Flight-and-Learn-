@@ -1,8 +1,8 @@
 // Encrypted persistence in IndexedDB: the vault (current data) plus automatic daily snapshots
 // (restore points), and backup files for export/import.
-// The data is encrypted with a random device key (no password). Vaults from the earlier
-// password version are converted once with the old password.
-import { deriveKey, fromB64, generateDeviceKey, isSealed, open, randomSalt, seal, type Sealed } from '../lib/crypto'
+// The data is encrypted with a random device key – there is no password anywhere.
+// Vaults from the earlier password version cannot be read without that password and are discarded.
+import { generateDeviceKey, open, seal, type Sealed } from '../lib/crypto'
 import { idbDel, idbGet, idbKeys, idbSet, STORES } from '../lib/idb'
 import { today } from '../lib/dates'
 import { emptyDB } from './defaults'
@@ -60,24 +60,6 @@ export async function openVault(): Promise<{ session: Session; db: WealthDB }> {
     throw new Error('Die lokalen Daten konnten nicht entschlüsselt werden.')
   }
   return { session, db: migrate(data) }
-}
-
-/** One-time conversion of a password-protected vault (earlier version) to the device key. */
-export async function convertPasswordVault(passphrase: string): Promise<{ session: Session; db: WealthDB }> {
-  const rec = await idbGet<VaultRecord>(STORES.vault, VAULT_KEY)
-  if (!rec) throw new Error('Keine Daten vorhanden.')
-  const key = await deriveKey(passphrase, fromB64(rec.sealed.salt), rec.sealed.iter)
-  let data: WealthDB
-  try {
-    data = await open<WealthDB>(key, rec.sealed)
-  } catch {
-    throw new Error('Passwort falsch.')
-  }
-  const old: Session = { key, salt: fromB64(rec.sealed.salt), iter: rec.sealed.iter, kdf: 'PBKDF2-SHA256' }
-  const next = await deviceSession()
-  const db = migrate(data)
-  await rekey(old, next, db)
-  return { session: next, db }
 }
 
 export async function saveVault(s: Session, db: WealthDB): Promise<string> {
@@ -144,21 +126,6 @@ export async function readSnapshot(s: Session, id: string): Promise<WealthDB> {
 
 export const deleteSnapshot = (id: string) => idbDel(STORES.snapshots, id)
 
-/** Re-encrypts vault and all snapshots with another key. */
-async function rekey(old: Session, next: Session, db: WealthDB): Promise<void> {
-  for (const id of await idbKeys(STORES.snapshots)) {
-    const r = await idbGet<SnapshotRecord>(STORES.snapshots, id)
-    if (!r) continue
-    try {
-      const data = await open(old.key, r.sealed)
-      await idbSet(STORES.snapshots, id, { ...r, sealed: await seal(next.key, next.salt, data, next.iter, next.kdf) })
-    } catch {
-      await idbDel(STORES.snapshots, id)
-    }
-  }
-  await saveVault(next, db)
-}
-
 export async function wipeAll(): Promise<void> {
   await idbDel(STORES.vault, VAULT_KEY)
   await idbDel(STORES.vault, DEVICE_KEY)
@@ -171,18 +138,12 @@ export interface BackupFile {
   version: number
   createdAt: string
   encrypted: boolean
-  sealed?: Sealed
   data?: WealthDB
 }
 
-/** Backup file: encrypted with its own password (own salt) or unencrypted. */
-export async function makeBackup(db: WealthDB, passphrase: string | null): Promise<Blob> {
-  let file: BackupFile
-  if (passphrase) {
-    const salt = randomSalt()
-    const key = await deriveKey(passphrase, salt)
-    file = { format: 'wealth-backup', version: DB_VERSION, createdAt: new Date().toISOString(), encrypted: true, sealed: await seal(key, salt, db) }
-  } else file = { format: 'wealth-backup', version: DB_VERSION, createdAt: new Date().toISOString(), encrypted: false, data: db }
+/** Backup file (plain JSON, no password). */
+export async function makeBackup(db: WealthDB): Promise<Blob> {
+  const file: BackupFile = { format: 'wealth-backup', version: DB_VERSION, createdAt: new Date().toISOString(), encrypted: false, data: db }
   return new Blob([JSON.stringify(file)], { type: 'application/json' })
 }
 
@@ -194,22 +155,13 @@ export function parseBackupFile(text: string): BackupFile {
     throw new Error('Die Datei ist keine gültige WEALTH-Sicherung.')
   }
   if (f?.format !== 'wealth-backup') throw new Error('Die Datei ist keine WEALTH-Sicherung.')
-  if (f.encrypted && !isSealed(f.sealed)) throw new Error('Die Sicherung ist beschädigt.')
+  if (f.encrypted) throw new Error('Diese Sicherung stammt aus der früheren Version mit Passwort und kann nicht geöffnet werden.')
   return f
 }
 
-export async function readBackup(f: BackupFile, passphrase: string | null): Promise<WealthDB> {
-  if (!f.encrypted) {
-    if (!f.data) throw new Error('Die Sicherung enthält keine Daten.')
-    return migrate(f.data)
-  }
-  if (!passphrase) throw new Error('Für diese Sicherung wird das Passwort benötigt.')
-  const key = await deriveKey(passphrase, fromB64(f.sealed!.salt), f.sealed!.iter)
-  try {
-    return migrate(await open<WealthDB>(key, f.sealed!))
-  } catch {
-    throw new Error('Passwort falsch oder Sicherung beschädigt.')
-  }
+export async function readBackup(f: BackupFile): Promise<WealthDB> {
+  if (!f.data) throw new Error('Die Sicherung enthält keine Daten.')
+  return migrate(f.data)
 }
 
 // ---- migration / validation -----------------------------------------------------------------

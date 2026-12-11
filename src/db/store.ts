@@ -1,10 +1,9 @@
 // App state: startup status, the decrypted database in memory and autosave.
 import { create } from 'zustand'
 import type { WealthDB } from './schema'
-import { convertPasswordVault, createVault, openVault, saveVault, vaultMode, writeSnapshot, type Session } from './persistence'
+import { createVault, openVault, saveVault, vaultMode, wipeAll, writeSnapshot, type Session } from './persistence'
 
-/** 'legacy' = data from the earlier password version that still needs a one-time conversion */
-type Status = 'loading' | 'new' | 'legacy' | 'unlocked' | 'error'
+type Status = 'loading' | 'new' | 'unlocked' | 'error'
 
 interface State {
   status: Status
@@ -15,8 +14,6 @@ interface State {
   saveError: string | null
   init: () => Promise<void>
   create: (db: WealthDB) => Promise<void>
-  /** one-time conversion of a password vault from the earlier version */
-  convert: (passphrase: string) => Promise<void>
   /** applies a change to a deep copy and schedules an encrypted save */
   update: (recipe: (draft: WealthDB) => void) => void
   /** replaces the whole database (restore, import) and saves immediately */
@@ -60,8 +57,12 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const mode = await vaultMode()
+        if (mode === 'password') {
+          // data from the earlier password version: unreadable without the password → start fresh
+          await wipeAll()
+          return set({ status: 'new' })
+        }
         if (mode === 'none') return set({ status: 'new' })
-        if (mode === 'password') return set({ status: 'legacy' })
         const r = await openVault()
         session = r.session
         set({ status: 'unlocked', db: r.db, error: null })
@@ -75,12 +76,6 @@ export const useStore = create<State>((set, get) => {
       session = await createVault(db)
       await writeSnapshot(session, db)
       set({ status: 'unlocked', db, lastSavedAt: new Date().toISOString() })
-    },
-    async convert(passphrase) {
-      const r = await convertPasswordVault(passphrase)
-      session = r.session
-      set({ status: 'unlocked', db: r.db, error: null })
-      void writeSnapshot(r.session, r.db)
     },
     update(recipe) {
       const db = get().db

@@ -1,8 +1,7 @@
-// Start screens: first-time setup (starting balances), restore from a backup file, and the one-time
-// conversion of data from the earlier password version.
+// Start screens: first-time setup (starting balances) and restore from a backup file.
 import { useRef, useState } from 'react'
 import { initialDB } from '../db/defaults'
-import { parseBackupFile, readBackup, wipeAll, type BackupFile } from '../db/persistence'
+import { parseBackupFile, readBackup, type BackupFile } from '../db/persistence'
 import { useStore } from '../db/store'
 import { today } from '../lib/dates'
 import { fmtDateTime } from '../lib/format'
@@ -32,67 +31,6 @@ function Frame({ children, wide }: { children: React.ReactNode; wide?: boolean }
   )
 }
 
-/** Data saved by the earlier version is still protected by the old password: convert once. */
-function Legacy() {
-  const convert = useStore((s) => s.convert)
-  const [pw, setPw] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const [forgot, setForgot] = useState(false)
-  const [confirmWipe, setConfirmWipe] = useState('')
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!pw) return
-    setBusy(true)
-    setErr(null)
-    try {
-      await convert(pw)
-      void requestPersistence()
-    } catch (x) {
-      setErr((x as Error).message)
-      setBusy(false)
-    }
-  }
-  return (
-    <Frame>
-      <form onSubmit={submit} className="rounded-2xl border border-line bg-surface p-5">
-        <p className="mb-4 text-[13px] leading-relaxed text-muted">WEALTH braucht kein Passwort mehr. Deine vorhandenen Daten sind noch mit dem alten Passwort verschlüsselt – gib es ein letztes Mal ein, danach öffnet sich die App direkt.</p>
-        <Field label="Bisheriges Passwort" error={err}>
-          <TextInput type="password" autoComplete="current-password" autoFocus value={pw} onChange={setPw} placeholder="Dein WEALTH-Passwort" />
-        </Field>
-        <Button type="submit" variant="primary" className="mt-4 w-full" disabled={busy || !pw}>
-          {busy ? 'Stelle um …' : 'Umstellen und öffnen'}
-        </Button>
-      </form>
-      <div className="mt-4 text-center">
-        <button className="text-xs text-muted hover:text-ink" onClick={() => setForgot((v) => !v)}>
-          Passwort vergessen?
-        </button>
-      </div>
-      {forgot && (
-        <div className="mt-3 space-y-3 rounded-2xl border border-line bg-surface p-4 text-[13px] leading-relaxed text-muted">
-          <p>Das alte Passwort wurde nirgends gespeichert und kann nicht wiederhergestellt werden.</p>
-          <p>Du kannst die lokalen Daten löschen und anschließend eine Sicherungsdatei wiederherstellen oder neu beginnen – dann ohne Passwort.</p>
-          <Field label='Zum Löschen „LÖSCHEN“ eingeben'>
-            <TextInput value={confirmWipe} onChange={setConfirmWipe} />
-          </Field>
-          <Button
-            variant="danger"
-            className="w-full"
-            disabled={confirmWipe !== 'LÖSCHEN'}
-            onClick={async () => {
-              await wipeAll()
-              await useStore.getState().init()
-            }}
-          >
-            Lokale Daten endgültig löschen
-          </Button>
-        </div>
-      )}
-    </Frame>
-  )
-}
-
 function Setup() {
   const create = useStore((s) => s.create)
   const [step, setStep] = useState<'welcome' | 'balances' | 'restore'>('welcome')
@@ -104,7 +42,6 @@ function Setup() {
   // restore
   const fileRef = useRef<HTMLInputElement>(null)
   const [backup, setBackup] = useState<BackupFile | null>(null)
-  const [bpw, setBpw] = useState('')
 
   const finish = async () => {
     setBusy(true)
@@ -124,7 +61,7 @@ function Setup() {
     setBusy(true)
     setErr(null)
     try {
-      const db = await readBackup(backup, backup.encrypted ? bpw : null)
+      const db = await readBackup(backup)
       await create(db)
       void requestPersistence()
     } catch (x) {
@@ -140,7 +77,7 @@ function Setup() {
           <h1 className="text-lg font-semibold">Willkommen</h1>
           <p className="text-sm leading-relaxed text-ink-2">WEALTH ist dein persönliches Finanz-Cockpit: Konten, Sparplan, Investments, Ziele und Prognosen an einem Ort.</p>
           <ul className="space-y-2 text-[13px] leading-relaxed text-muted">
-            <li>• Alle Daten bleiben auf diesem Gerät und werden dort verschlüsselt gespeichert (AES-256-GCM). Kein Passwort nötig – schütze dein Gerät mit Code bzw. Face ID.</li>
+            <li>• Alle Daten bleiben auf diesem Gerät und werden dort verschlüsselt gespeichert (AES-256-GCM). Kein Passwort – schütze dein Gerät mit Code bzw. Face ID.</li>
             <li>• Keine Bank-Passwörter, PINs oder TANs – Umsätze kommen per CSV-Export deiner Bank oder manuell.</li>
             <li>• Keine Übertragung an Dritte, kein Tracking. Für andere Geräte nutzt du die Sicherungsdatei.</li>
           </ul>
@@ -180,20 +117,15 @@ function Setup() {
           <Button onClick={() => fileRef.current?.click()}>{backup ? 'Andere Datei wählen' : 'Sicherungsdatei wählen (.json)'}</Button>
           {backup && (
             <div className="text-[13px] text-muted">
-              Sicherung vom {fmtDateTime(backup.createdAt)} · {backup.encrypted ? 'verschlüsselt' : 'unverschlüsselt'}
+              Sicherung vom {fmtDateTime(backup.createdAt)}
             </div>
-          )}
-          {backup?.encrypted && (
-            <Field label="Passwort der Sicherung">
-              <TextInput type="password" value={bpw} onChange={setBpw} />
-            </Field>
           )}
           {err && <Note tone="neg">{err}</Note>}
           <div className="flex gap-2 pt-1">
             <Button variant="ghost" onClick={() => setStep('welcome')}>
               Zurück
             </Button>
-            <Button variant="primary" className="flex-1" disabled={!backup || busy || (backup.encrypted && !bpw)} onClick={restore}>
+            <Button variant="primary" className="flex-1" disabled={!backup || busy} onClick={restore}>
               {busy ? 'Stelle wieder her …' : 'Wiederherstellen'}
             </Button>
           </div>
@@ -252,5 +184,5 @@ export function StartScreen() {
         <Note tone="neg">{error}</Note>
       </Frame>
     )
-  return status === 'new' ? <Setup /> : <Legacy />
+  return <Setup />
 }

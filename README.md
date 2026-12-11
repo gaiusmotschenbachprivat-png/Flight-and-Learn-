@@ -15,15 +15,15 @@ Deutsch, Euro, Datumsformat TT.MM.JJJJ. Alle Daten bleiben lokal und verschlüss
 | Ziele | Fortschritt, Fehlbetrag, voraussichtliches Datum aus der Sparplan-Simulation, nötige Monatsrate bis zum Zieldatum |
 | Finanzielle Unabhängigkeit | Kapitalbedarf bei 2,5/3/3,5/4 % Entnahme, brutto/netto, Inflation, Erreichbarkeit laut Plan |
 | Weekly Wealth Review | Sonntags-Check in 10 Punkten, automatische Zusammenfassung und Auffälligkeiten, Verlauf |
-| Einstellungen | Beträge verbergen, Sicherung (optional mit eigenem Passwort)/Wiederherstellung, tägliche Wiederherstellungspunkte, Export (Excel, PDF, CSV), Bankanbindungs-Status, Annahmen (Rendite, Inflation, Steuer, Basiszins) |
+| Einstellungen | Beträge verbergen, Sicherung/Wiederherstellung, tägliche Wiederherstellungspunkte, Export (Excel, PDF, CSV), Bankanbindungs-Status, Annahmen (Rendite, Inflation, Steuer, Basiszins) |
 
 ## Architekturentscheidungen
 
 - **Local-first, kein Server.** Die App ist statisch (GitHub Pages). Es gibt keinen Backend-Dienst, der Finanzdaten sehen könnte. Folge: keine automatische Synchronisation zwischen Geräten – dafür gibt es die verschlüsselte Sicherungsdatei.
 - **Kein App-Passwort (Wunsch des Nutzers).** WEALTH öffnet sich direkt. Schutz vor fremdem Zugriff bietet die Gerätesperre (Code/Face ID).
 - **Verschlüsselung.** Die gesamte Datenbank wird mit AES-256-GCM verschlüsselt in IndexedDB gespeichert. Der Schlüssel ist ein zufälliger, nicht exportierbarer Geräteschlüssel (WebCrypto `CryptoKey`), der nur in diesem Browser existiert.
-- **Sicherungsdateien** können mit einem eigenen Passwort (PBKDF2-SHA-256, 600.000 Iterationen → AES-256-GCM) verschlüsselt werden.
-- **Umstellung:** Daten aus der früheren Version mit App-Passwort werden einmalig mit dem alten Passwort entschlüsselt und auf den Geräteschlüssel umgestellt.
+- **Nirgends ein Passwort:** Auch Sicherungsdateien sind einfache JSON-Dateien ohne Passwort – entsprechend sorgfältig aufbewahren.
+- **Frühere Version:** Mit dem damaligen App-Passwort verschlüsselte Daten sind ohne dieses Passwort nicht lesbar; sie werden beim Start verworfen und die Einrichtung beginnt neu.
 - **Autosave & Wiederherstellung.** Jede Änderung wird nach 350 ms verschlüsselt gespeichert. Täglich entsteht automatisch ein Wiederherstellungspunkt (30 Tage täglich, danach monatlich für 36 Monate), dazu manuelle Punkte.
 - **Content-Security-Policy.** `connect-src 'self'`, keine externen Skripte, Schriften oder Tracker. Die Schrift Inter ist lokal eingebunden.
 - **Keine Bankzugangsdaten.** Keine Speicherung von Passwörtern, PINs oder TANs; die App fragt sie nie ab.

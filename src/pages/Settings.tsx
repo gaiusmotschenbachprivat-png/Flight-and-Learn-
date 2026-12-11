@@ -43,11 +43,8 @@ function Data() {
   const confirm = useConfirm()
   const fileRef = useRef<HTMLInputElement>(null)
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([])
-  const [mode, setMode] = useState<'separate' | 'plain'>('separate')
-  const [bpw, setBpw] = useState('')
   const [busy, setBusy] = useState(false)
   const [restore, setRestore] = useState<BackupFile | null>(null)
-  const [rpw, setRpw] = useState('')
   const [rerr, setRerr] = useState<string | null>(null)
   const [wipe, setWipe] = useState('')
   const refresh = () => listSnapshots().then(setSnaps).catch(() => setSnaps([]))
@@ -56,17 +53,11 @@ function Data() {
   const backup = async () => {
     setBusy(true)
     try {
-      let pass: string | null = null
-      if (mode !== 'plain') {
-        if (!bpw) throw new Error('Passwort eingeben')
-        pass = bpw
-      }
       await useStore.getState().flush()
-      const blob = await makeBackup(useStore.getState().db!, pass)
-      downloadBlob(blob, `wealth-sicherung-${stamp()}${pass ? '' : '-UNVERSCHLUESSELT'}.json`)
+      const blob = await makeBackup(useStore.getState().db!)
+      downloadBlob(blob, `wealth-sicherung-${stamp()}.json`)
       update((d) => void (d.settings.lastBackupAt = new Date().toISOString()))
       toast('Sicherung erstellt')
-      setBpw('')
     } catch (e) {
       toast((e as Error).message, 'err')
     }
@@ -77,12 +68,11 @@ function Data() {
     if (!restore) return
     setRerr(null)
     try {
-      const data = await readBackup(restore, restore.encrypted ? rpw : null)
+      const data = await readBackup(restore)
       await useStore.getState().snapshot()
       await useStore.getState().replace(data)
       toast('Sicherung wiederhergestellt (vorheriger Stand als Wiederherstellungspunkt gesichert)')
       setRestore(null)
-      setRpw('')
       void refresh()
     } catch (e) {
       setRerr((e as Error).message)
@@ -105,13 +95,9 @@ function Data() {
       <Grid cols="lg:grid-cols-2">
         <Card title="Sicherung erstellen" sub={db.settings.lastBackupAt ? `Letzte Sicherung: ${fmtDateTime(db.settings.lastBackupAt)}` : 'Noch keine Sicherung erstellt'}>
           <div className="space-y-3.5">
-            <Field label="Verschlüsselung">
-              <Select value={mode} onChange={setMode} options={[{ value: 'separate', label: 'Mit Passwort verschlüsselt (empfohlen)' }, { value: 'plain', label: 'Unverschlüsselt' }]} />
-            </Field>
-            {mode !== 'plain' && <Field label="Passwort nur für diese Sicherungsdatei" hint="Wird nicht gespeichert – ohne es lässt sich die Datei nicht öffnen."><TextInput type="password" autoComplete="new-password" value={bpw} onChange={setBpw} /></Field>}
-            {mode === 'plain' && <Note tone="warn">Die Datei enthält alle Finanzdaten im Klartext. Nicht in Cloud-Speichern oder per Mail weitergeben.</Note>}
-            <Button variant="primary" disabled={busy || (mode !== 'plain' && !bpw)} onClick={backup}>Sicherung herunterladen</Button>
-            <p className="text-xs leading-relaxed text-faint">Die Sicherungsdatei ist auch der Weg auf ein zweites Gerät: dort „Sicherung wiederherstellen“ wählen. Ablage z. B. in iCloud Drive – mit Passwort verschlüsselt ist sie dort für niemanden sonst lesbar.</p>
+            <Note tone="warn">Die Datei enthält alle Finanzdaten ohne Passwortschutz. Gut aufbewahren und nicht weitergeben.</Note>
+            <Button variant="primary" disabled={busy} onClick={backup}>Sicherung herunterladen</Button>
+            <p className="text-xs leading-relaxed text-faint">Die Sicherungsdatei ist auch der Weg auf ein zweites Gerät: dort „Sicherung wiederherstellen“ wählen. Ablage z. B. in iCloud Drive oder „Dateien“ auf dem iPhone.</p>
           </div>
           <div className="mt-4 border-t border-line pt-4">
             <Field label="Erinnerung an Sicherung alle">
@@ -158,12 +144,11 @@ function Data() {
         </div>
       </Card>
 
-      <Sheet open={!!restore} onClose={() => setRestore(null)} title="Sicherung wiederherstellen" footer={<><Button variant="ghost" onClick={() => setRestore(null)}>Abbrechen</Button><Button variant="primary" disabled={!!restore?.encrypted && !rpw} onClick={doRestore}>Wiederherstellen</Button></>}>
+      <Sheet open={!!restore} onClose={() => setRestore(null)} title="Sicherung wiederherstellen" footer={<><Button variant="ghost" onClick={() => setRestore(null)}>Abbrechen</Button><Button variant="primary" onClick={doRestore}>Wiederherstellen</Button></>}>
         {restore && (
           <div className="space-y-3.5">
-            <div className="text-sm text-muted">Sicherung vom {fmtDateTime(restore.createdAt)} · {restore.encrypted ? 'verschlüsselt' : 'unverschlüsselt'}</div>
-            {restore.encrypted && <Field label="Passwort der Sicherung" error={rerr}><TextInput type="password" value={rpw} onChange={setRpw} autoFocus /></Field>}
-            {!restore.encrypted && rerr && <Note tone="neg">{rerr}</Note>}
+            <div className="text-sm text-muted">Sicherung vom {fmtDateTime(restore.createdAt)}</div>
+            {rerr && <Note tone="neg">{rerr}</Note>}
             <Note tone="warn">Alle aktuellen Daten werden ersetzt.</Note>
           </div>
         )}
