@@ -1,0 +1,169 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-bg: #0a0d14;
+  --color-surface: #10151f;
+  --color-surface-2: #151b27;
+  --color-surface-3: #1b2231;
+  --color-line: #1f2736;
+  --color-line-strong: #2a3345;
+  --color-ink: #e9e6df;
+  --color-ink-2: #b9bcc6;
+  --color-muted: #8a91a2;
+  --color-faint: #5d6476;
+  --color-gold: #c9ab6e;
+  --color-gold-soft: #d8c193;
+  --color-gold-dim: #3a3222;
+  --color-pos: #5cbf8f;
+  --color-pos-dim: #16281f;
+  --color-neg: #e07474;
+  --color-neg-dim: #2c1a1c;
+  --color-warn: #d9a74a;
+  /* chart series (validated against the card surface, see README) */
+  --color-s-deposit: #b8913f;
+  --color-s-interest: #4d8fe0;
+  --color-s-gain: #2fae78;
+  --color-s-third: #9887ef;
+  --color-s-loss: #e06363;
+  --color-s-other: #6f7789;
+  --radius-card: 14px;
+}
+
+@layer base {
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+  overscroll-behavior-y: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* iOS: inputs at 16px avoid automatic zoom */
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+@media (min-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 14px;
+  }
+}
+
+input[type='date']::-webkit-calendar-picker-indicator {
+  filter: invert(0.7);
+}
+
+}
+
+:root {
+  color-scheme: dark;
+  background: var(--color-bg);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum', 'cv11';
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: rgb(201 171 110 / 0.3);
+}
+
+*:focus-visible {
+  outline: 2px solid rgb(201 171 110 / 0.7);
+  outline-offset: 2px;
+}
+
+/* iOS zooms into inputs below 16px – keep them at 16px on phones */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3345 transparent;
+}
+
+.fade-in {
+  animation: fade-in 0.28s ease-out both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.sheet-in {
+  animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-in,
+  .sheet-in {
+    animation: none;
+  }
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* recharts */
+.recharts-wrapper,
+.recharts-surface {
+  outline: none;
+}
+.recharts-cartesian-axis-tick text {
+  fill: var(--color-faint);
+  font-size: 11px;
+}
+
+@media print {
+  body {
+    background: white;
+    color: black;
+  }
+}
