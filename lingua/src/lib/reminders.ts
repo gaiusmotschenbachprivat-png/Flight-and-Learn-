@@ -1,3 +1,4 @@
+import { safeLocal } from './idb'
 // Daily reminders.
 // 1) In-app notifications via the Notifications API – fire while LINGUA is open or running in
 //    the background. Real push while closed would require a push server (not part of this app).
@@ -48,13 +49,13 @@ export function useReminders() {
       const p = s.profile
       if (!s.onboarded || !p.reminderEnabled || !notificationsSupported || Notification.permission !== 'granted') return
       const today = dayKey()
-      if (localStorage.getItem(SENT_KEY) === today) return
+      if (safeLocal.get(SENT_KEY) === today) return
       const [h, m] = p.reminderTime.split(':').map(Number)
       const now = new Date()
       if (now.getHours() * 60 + now.getMinutes() < h * 60 + m) return
       const course = s.courses[p.targetLang] ?? emptyCourse(p.targetLang)
       const snap = snapshot(course, p, now)
-      localStorage.setItem(SENT_KEY, today)
+      safeLocal.set(SENT_KEY, today)
       if (snap.activeToday && snap.dueToday === 0) return
       void show('LINGUA', reminderText(snap.dueToday, Math.min(snap.remainingNew, snap.newAvailable)))
     }

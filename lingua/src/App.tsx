@@ -1,6 +1,7 @@
 import { Component, useEffect, type ReactNode } from 'react'
 import { useStore } from './db/store'
 import { useReminders } from './lib/reminders'
+import { safeLocal } from './lib/idb'
 import { useLearning } from './ui/hooks'
 import { Button, Spinner, Toaster } from './ui/kit'
 import { navigate, useRoute } from './ui/router'
@@ -22,7 +23,7 @@ const MODES: SessionMode[] = ['daily', 'new', 'review', 'ahead', 'phrase', 'idio
 function useTheme() {
   const theme = useStore((s) => s.prefs.theme)
   useEffect(() => {
-    localStorage.setItem('lingua-theme', theme)
+    safeLocal.set('lingua-theme', theme)
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
       const dark = theme === 'dark' || (theme === 'system' && mq.matches)

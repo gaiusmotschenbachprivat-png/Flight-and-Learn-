@@ -29,31 +29,63 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T
   )
 }
 
-const hasIDB = () => typeof indexedDB !== 'undefined'
+const hasIDB = () => {
+  try {
+    return typeof indexedDB !== 'undefined' && indexedDB !== null
+  } catch {
+    return false
+  }
+}
+
+/** localStorage that never throws (blocked in some sandboxes); falls back to memory */
+const memory = new Map<string, string>()
+export const safeLocal = {
+  get(key: string): string | null {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return memory.get(key) ?? null
+    }
+  },
+  set(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      memory.set(key, value)
+    }
+  },
+  del(key: string) {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      memory.delete(key)
+    }
+  },
+}
 
 export const kv = {
   async get(key: string): Promise<string | null> {
-    if (!hasIDB()) return localStorage.getItem(key)
+    if (!hasIDB()) return safeLocal.get(key)
     try {
       return ((await tx('readonly', (s) => s.get(key))) as string | undefined) ?? null
     } catch {
-      return localStorage.getItem(key)
+      return safeLocal.get(key)
     }
   },
   async set(key: string, value: string): Promise<void> {
-    if (!hasIDB()) return localStorage.setItem(key, value)
+    if (!hasIDB()) return safeLocal.set(key, value)
     try {
       await tx('readwrite', (s) => s.put(value, key))
     } catch {
-      localStorage.setItem(key, value)
+      safeLocal.set(key, value)
     }
   },
   async del(key: string): Promise<void> {
-    if (!hasIDB()) return localStorage.removeItem(key)
+    if (!hasIDB()) return safeLocal.del(key)
     try {
       await tx('readwrite', (s) => s.delete(key))
     } catch {
-      localStorage.removeItem(key)
+      safeLocal.del(key)
     }
   },
 }
