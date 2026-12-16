@@ -23,9 +23,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            lingua/package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # LINGUA (language-learning app) is served from the same site under /lingua/
+      - run: npm ci
+        working-directory: lingua
+      - run: npm test
+        working-directory: lingua
+      - run: npm run build
+        working-directory: lingua
+      - run: cp -r lingua/dist dist/lingua
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

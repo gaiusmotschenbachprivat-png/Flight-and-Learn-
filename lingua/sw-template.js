@@ -1,7 +1,9 @@
 // LINGUA service worker: offline support for the app shell. Only same-origin GET requests are
 // cached; learning data never passes through here (it lives in IndexedDB on the device).
-const CACHE = 'lingua-v1'
-const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png']
+// __BUILD__ and __ASSETS__ are filled in at build time (see vite.config.ts): every built file is
+// precached on install, so the app works offline from the very first visit.
+const CACHE = 'lingua-__BUILD__'
+const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', ...__ASSETS__]
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()))
