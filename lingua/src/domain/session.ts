@@ -60,7 +60,7 @@ const key = () => `s${++seq}`
 
 export const MODE_TITLE: Record<SessionMode, string> = {
   daily: 'Tageseinheit',
-  new: 'Neue Vokabeln',
+  new: 'Weitere neue Vokabeln',
   review: 'Wiederholung',
   ahead: 'Vorausarbeiten',
   phrase: 'Wortgruppen',
@@ -98,24 +98,31 @@ export function nextNewItems(course: CourseState, kind: ItemKind, n: number): Le
     .map((x) => x.i)
 }
 
-function newMix(course: CourseState, stages: StageStatus[], total: number): LearnItem[] {
-  const s2 = stages[1].unlocked
-  const s3 = stages[2].unlocked
+/**
+ * Daily share of word groups, idioms and sentences. They come *in addition* to the daily
+ * vocabulary goal (which counts words only) once the matching stage is unlocked.
+ */
+export function comboQuota(stages: StageStatus[], dailyNew: number): number {
+  if (stages[2].unlocked) return Math.min(6, Math.max(2, Math.round(dailyNew * 0.4)))
+  if (stages[1].unlocked) return Math.min(4, Math.max(1, Math.round(dailyNew * 0.25)))
+  return 0
+}
+
+/** new words (exactly `words`, as far as the course has them) plus the open share of combinations */
+function newMix(course: CourseState, stages: StageStatus[], words: number, combos: number): LearnItem[] {
   let phrases = 0
   let sents = 0
-  if (s3) {
-    phrases = Math.round(total * 0.2)
-    sents = Math.round(total * 0.25)
-  } else if (s2) {
-    phrases = Math.round(total * 0.3)
-  }
+  if (stages[2].unlocked) {
+    phrases = Math.ceil(combos / 2)
+    sents = combos - phrases
+  } else if (stages[1].unlocked) phrases = combos
   const p = nextNewItems(course, 'phrase', phrases)
   const halfS = Math.ceil(sents / 2)
   const idi = nextNewItems(course, 'idiom', sents - halfS)
-  const sen = nextNewItems(course, 'sentence', halfS + (sents - halfS - idi.length))
-  const words = nextNewItems(course, 'word', total - p.length - idi.length - sen.length)
+  const sen = nextNewItems(course, 'sentence', sents - idi.length)
+  const w = nextNewItems(course, 'word', words)
   // keep words first, then combinations (they build on words)
-  return [...words, ...p, ...sen, ...idi]
+  return [...w, ...p, ...sen, ...idi]
 }
 
 function checkFor(item: LearnItem, ctx: ExerciseContext): Exercise {
@@ -123,6 +130,14 @@ function checkFor(item: LearnItem, ctx: ExerciseContext): Exercise {
   if (item.kind === 'sentence') return orderExercise(item, rnd) ?? choiceExercise(item, ctx.pool, 'f2n', rnd)
   if (ctx.pool.filter((p) => p.kind === item.kind).length >= 4) return choiceExercise(item, ctx.pool, 'f2n', rnd)
   return { type: 'flashcard', item }
+}
+
+/** intro + check for one new item (used to replace a word the learner already knows) */
+export function introSteps(item: LearnItem, ctx: ExerciseContext): Step[] {
+  return [
+    { key: key(), exercise: { type: 'intro', item }, itemId: item.id, isNew: true, retry: 0 },
+    { key: key(), exercise: checkFor(item, ctx), itemId: item.id, isNew: true, retry: 0 },
+  ]
 }
 
 /** groups of three new items: intro, intro, intro, check, check, check – then some reviews */
@@ -176,7 +191,8 @@ export function buildSession(a: BuildArgs): SessionPlan {
   switch (mode) {
     case 'daily': {
       const reviews = dueItems.slice(0, maxReviews).map((i) => reviewStep(i))
-      const fresh = newMix(course, stages, snap.remainingNew)
+      const combos = Math.max(0, comboQuota(stages, profile.dailyNew) - snap.combosToday)
+      const fresh = newMix(course, stages, snap.remainingNew, combos)
       const steps = interleave(fresh, reviews, ctx)
       const note =
         dueItems.length > maxReviews
@@ -185,12 +201,15 @@ export function buildSession(a: BuildArgs): SessionPlan {
       return { mode, title, steps, note }
     }
     case 'new': {
-      const n = snap.remainingNew > 0 ? snap.remainingNew : Math.min(5, profile.dailyNew)
+      // a further batch of exactly the daily amount (or what is left of today's goal), together with
+      // whatever is due – so extra lessons never let the reviews pile up
+      const n = snap.remainingNew > 0 ? snap.remainingNew : profile.dailyNew
       const fresh = nextNewItems(course, 'word', n)
+      const reviews = dueItems.slice(0, maxReviews).map((i) => reviewStep(i))
       return {
         mode,
         title,
-        steps: interleave(fresh, [], ctx),
+        steps: interleave(fresh, reviews, ctx),
         note: fresh.length ? undefined : 'Alle Vokabeln dieses Kurses sind eingeführt. Füge eigene Vokabeln hinzu, um weiterzumachen.',
       }
     }
@@ -308,7 +327,7 @@ export function retryStep(step: Step, ctx: ExerciseContext): Step {
 
 /** is there work for the companion to point at, and how much? */
 export function workToday(snap: Snapshot): { reviews: number; fresh: number; total: number } {
-  const fresh = Math.min(snap.remainingNew, snap.newAvailable)
+  const fresh = Math.min(snap.remainingNew, snap.newWordsAvailable)
   return { reviews: snap.dueToday, fresh, total: snap.dueToday + fresh }
 }
 

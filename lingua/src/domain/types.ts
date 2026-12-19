@@ -116,6 +116,8 @@ export interface ItemProgress {
   correct: number
   wrong: number
   lastRating?: Rating
+  /** marked as "already known" at its introduction – does not count as a newly learned word */
+  known?: boolean
 }
 
 export type ExerciseType =

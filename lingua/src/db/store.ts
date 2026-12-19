@@ -170,13 +170,14 @@ export const useStore = create<Store>()(
         set((s) =>
           withCourse(s, (c) => {
             const now = new Date()
-            const p = review(newProgress(itemId, now), 4, now)
+            const p = { ...review(newProgress(itemId, now), 4, now), known: true }
             const c2 = {
               ...c,
               progress: { ...c.progress, [itemId]: p },
               logs: [...c.logs, { itemId, ts: now.toISOString(), rating: 4 as Rating, exercise: 'intro' as const, correct: true, ms: 0 }],
             }
-            return bumpDay(c2, (d) => ({ ...d, newLearned: d.newLearned + 1 }))
+            // already known: not a newly learned word, the daily goal stays open for a real new one
+            return bumpDay(c2, (d) => ({ ...d, practice: (d.practice ?? 0) + 1 }))
           }),
         ),
 

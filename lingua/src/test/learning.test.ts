@@ -54,11 +54,41 @@ describe('daily session', () => {
     expect(p.steps.every((s) => !s.isNew)).toBe(true)
   })
 
-  it('reaching the daily goal leaves no new items', () => {
+  it('reaching the daily goal leaves no new items in the daily session', () => {
     const c = emptyCourse('it', now)
-    c.days[snapshot(c, profile, now).today] = { newLearned: 6, reviews: 0, correct: 0, wrong: 0, seconds: 0, sessions: 1 }
-    expect(snapshot(c, profile, now).remainingNew).toBe(0)
+    const words = getPack('it').items.filter((i) => i.kind === 'word').slice(0, 6)
+    for (const w of words) c.progress[w.id] = review(newProgress(w.id, now), 3, now)
+    const snap = snapshot(c, profile, now)
+    expect(snap.newToday).toBe(6)
+    expect(snap.remainingNew).toBe(0)
     expect(plan(c, 'daily').steps.filter((s) => s.isNew).length).toBe(0)
+  })
+
+  it('words marked as already known do not use up the daily goal', () => {
+    const c = emptyCourse('it', now)
+    const w = getPack('it').items.find((i) => i.kind === 'word')!
+    c.progress[w.id] = { ...review(newProgress(w.id, now), 4, now), known: true }
+    expect(snapshot(c, profile, now).remainingNew).toBe(6)
+  })
+
+  it('an extra lesson brings exactly the daily amount of new words plus due reviews', () => {
+    const c = emptyCourse('it', now)
+    const words = getPack('it').items.filter((i) => i.kind === 'word')
+    for (const w of words.slice(0, 6)) c.progress[w.id] = review(newProgress(w.id, now), 3, now)
+    // something learned earlier is due today
+    const old = words[50]
+    c.progress[old.id] = review(newProgress(old.id, new Date('2026-03-01')), 3, new Date('2026-03-01'))
+    const p = plan(c, 'new')
+    expect(new Set(p.steps.filter((s) => s.isNew).map((s) => s.itemId)).size).toBe(6)
+    expect(p.steps.some((s) => s.itemId === old.id && !s.isNew)).toBe(true)
+  })
+
+  it('word groups come in addition to the daily words once stage 2 is open', () => {
+    const c = withLearned(40, 10, { ok: 36, bad: 4 })
+    const p = plan(c, 'daily')
+    const fresh = p.steps.filter((s) => s.exercise.type === 'intro')
+    expect(fresh.filter((s) => s.itemId.includes(':w:')).length).toBe(6)
+    expect(fresh.filter((s) => s.itemId.includes(':p:')).length).toBeGreaterThan(0)
   })
 })
 

@@ -152,7 +152,7 @@ export function Onboarding({ editing }: { editing?: boolean }) {
                   </div>
                   <input
                     type="range"
-                    min={3}
+                    min={1}
                     max={40}
                     value={p.dailyNew}
                     onChange={(e) => set({ dailyNew: Number(e.target.value), monthlyWords: Number(e.target.value) * 20 })}
@@ -160,7 +160,7 @@ export function Onboarding({ editing }: { editing?: boolean }) {
                     aria-label="Neue Vokabeln pro Tag"
                   />
                   <div className="mt-1 flex justify-between text-[12px] text-faint">
-                    <span>3 · entspannt</span>
+                    <span>1 · entspannt</span>
                     <span>15 · ambitioniert</span>
                     <span>40 · intensiv</span>
                   </div>

@@ -3,6 +3,7 @@
 
 import type { CEFR, LangCode, LanguagePack, LearnItem, SituationId, TopicId } from '../domain/types'
 import { WORDS } from './it/words'
+import { buildVocabulary } from './it/vocab'
 import { IDIOMS, PHRASES, SENTENCES } from './it/phrases'
 import { GRAMMAR } from './it/grammar'
 import { DIALOGUES, QUESTIONS, WRITING } from './it/practice'
@@ -45,7 +46,7 @@ function resolveComponents(items: LearnItem[]): LearnItem[] {
   )
 }
 
-const itItems = resolveComponents([...WORDS, ...PHRASES, ...IDIOMS, ...SENTENCES])
+const itItems = resolveComponents([...WORDS, ...buildVocabulary(WORDS), ...PHRASES, ...IDIOMS, ...SENTENCES])
 
 const PACKS: Partial<Record<LangCode, LanguagePack>> = {
   it: { lang: 'it', items: itItems, grammar: GRAMMAR, dialogues: DIALOGUES, questions: QUESTIONS, writing: WRITING },

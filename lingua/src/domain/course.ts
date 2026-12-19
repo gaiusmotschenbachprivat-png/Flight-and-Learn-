@@ -54,10 +54,15 @@ export interface Snapshot {
   dueToday: number
   overdue: number
   dueIds: string[]
+  /** new vocabulary words introduced today (without those marked as already known) */
   newToday: number
+  /** word groups, idioms and sentences introduced today */
+  combosToday: number
   reviewsToday: number
   remainingNew: number
   newAvailable: number
+  /** words of the course not introduced yet */
+  newWordsAvailable: number
   retention: number | null
   retentionSample: number
   streak: number
@@ -85,6 +90,9 @@ export function snapshot(course: CourseState, profile: Profile, now = new Date()
   let learning = 0
   let problematic = 0
   let newAvailable = 0
+  let newWordsAvailable = 0
+  let newToday = 0
+  let combosToday = 0
   const due: { id: string; r: number }[] = []
   let overdue = 0
   for (const it of items) {
@@ -93,7 +101,13 @@ export function snapshot(course: CourseState, profile: Profile, now = new Date()
     k.total++
     if (!isLearned(p)) {
       newAvailable++
+      if (it.kind === 'word') newWordsAvailable++
       continue
+    }
+    // introduced today (words count toward the daily goal, combinations have their own share)
+    if (!p!.known && dayKey(new Date(p!.introducedAt)) === today) {
+      if (it.kind === 'word') newToday++
+      else combosToday++
     }
     k.learned++
     learned++
@@ -113,7 +127,6 @@ export function snapshot(course: CourseState, profile: Profile, now = new Date()
   }
   due.sort((a, b) => a.r - b.r)
   const day = course.days[today]
-  const newToday = day?.newLearned ?? 0
   const { retention, sample } = retentionRate(course, now)
   return {
     today,
@@ -126,9 +139,11 @@ export function snapshot(course: CourseState, profile: Profile, now = new Date()
     overdue,
     dueIds: due.map((d) => d.id),
     newToday,
+    combosToday,
     reviewsToday: day?.reviews ?? 0,
     remainingNew: Math.max(0, profile.dailyNew - newToday),
     newAvailable,
+    newWordsAvailable,
     retention,
     retentionSample: sample,
     streak: streak(course, today),

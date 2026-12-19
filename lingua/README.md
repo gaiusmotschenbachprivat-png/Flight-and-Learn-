@@ -34,7 +34,9 @@ Der Build verwendet relative Pfade (`base: './'`) und funktioniert daher unter j
 
 ## Inhalte
 
-Der italienisch–deutsche Kurs ist von Hand kuratiert: 245 Wörter im Lehrplan-Ablauf (mit Genus, Artikel, Plural, unregelmäßigen Formen, Präsens-Konjugation von 55 Verben, Aussprache in deutscher Umschrift mit betonter Silbe, Beispielsatz, Grammatikhinweis), 29 Wortgruppen, 14 Redewendungen, 40 Situationssätze (Restaurant, Reisen, Einkaufen, Arbeit, Telefon …), 9 Grammatikthemen mit je 8–10 Übungen, 6 Dialoge, 10 Fragen zum freien Antworten und 4 Schreibaufgaben. Ein Test prüft die Inhalte automatisch (eindeutige IDs, Artikel bei Nomen, sechs Verbformen, Komponenten auflösbar, Dialoglücken im Text).
+Der italienisch–deutsche Kurs umfasst **rund 2.290 Wörter von A1 bis B1** (A1 ≈ 660, A2 ≈ 800, B1 ≈ 830), nach Themen geordnet. Die ersten 245 davon sind von Hand voll ausgearbeitet (Genus, Artikel, Plural, unregelmäßige Formen, Präsens-Konjugation, Aussprache in deutscher Umschrift mit betonter Silbe, Beispielsatz, Grammatikhinweis). Die übrigen stehen in einer kompakten Wortliste (`src/content/it/vocab/`), aus der Plural, Adjektivformen, Präsens regelmäßiger Verben und die Aussprache-Umschrift regelbasiert erzeugt werden; unregelmäßige Formen sind von Hand angegeben. Dazu kommen 29 Wortgruppen, 14 Redewendungen, 40 Situationssätze, 9 Grammatikthemen mit je 8–10 Übungen, 6 Dialoge, 10 Fragen zum freien Antworten und 4 Schreibaufgaben. Ein Test prüft die Inhalte automatisch (eindeutige IDs, Artikel und Genus bei Nomen, sechs Verbformen, Aussprache bei jedem Wort, Mindestumfang je Niveau, Komponenten auflösbar, Dialoglücken im Text).
+
+**Tagesziel:** Die eingestellte Zahl (1–40) bedeutet genau so viele *neue Vokabeln* pro Tag – zusätzlich zu den fälligen Wiederholungen. Wortgruppen, Redewendungen und Sätze kommen ab Stufe 2/3 *obendrauf* und verbrauchen das Ziel nicht. „Kenne ich schon“ zählt nicht als gelernt; stattdessen rückt sofort das nächste Wort nach. Wer mehr will, startet nach Erreichen des Ziels mit einem Tipp eine weitere Runde mit derselben Anzahl neuer Vokabeln.
 
 ## Architektur
 
@@ -66,6 +68,7 @@ src/
 
 Nichts davon wird in der App vorgetäuscht, alles ist dort auch gekennzeichnet:
 
+- **Erzeugte Aussprache:** Für die Wörter der kompakten Liste wird die Umschrift aus der Schreibung abgeleitet. Offenes und geschlossenes e/o lässt sich daraus nicht ablesen und wird nicht unterschieden; diese Wörter haben außerdem keinen Beispielsatz, Lückentext-Übungen entfallen für sie.
 - **Inhalte** gibt es derzeit nur für Italienisch (für Deutschsprachige). Französisch, Spanisch, Englisch, Portugiesisch und Deutsch sind als Sprachen angelegt und funktionieren mit eigenen Vokabeln, haben aber noch keinen eingebauten Kurs.
 - **Spracherkennung** (Sprechen üben) ist nicht integriert.
 - **Freies Schreiben** bekommt Feedback zum verwendeten Wortschatz und einen Mustertext zur Selbsteinschätzung, aber keine KI-Korrektur.

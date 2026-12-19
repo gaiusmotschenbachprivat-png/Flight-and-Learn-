@@ -25,6 +25,8 @@ export function Home() {
   const work = workToday(snap)
   const goalValue = profile.dailyNew > 0 ? Math.min(1, snap.newToday / profile.dailyNew) : 1
   const allDone = work.total === 0
+  // daily goal reached: offer one more batch of exactly the chosen size
+  const extraBatch = snap.remainingNew === 0 && snap.newWordsAvailable > 0 ? Math.min(profile.dailyNew, snap.newWordsAvailable) : 0
   const note = companionNote(course, snap, profile.name, now)
   const stage = currentStage(stages)
   const next = nextStage(stages)
@@ -65,10 +67,10 @@ export function Home() {
               {allDone
                 ? 'Alles erledigt für heute.'
                 : work.fresh > 0 && work.reviews > 0
-                  ? `${work.reviews} Wiederholungen und ${work.fresh} neue Einträge`
+                  ? `${work.fresh} neue ${work.fresh === 1 ? 'Vokabel' : 'Vokabeln'} und ${work.reviews} ${work.reviews === 1 ? 'Wiederholung' : 'Wiederholungen'}`
                   : work.fresh > 0
-                    ? `${work.fresh} neue Einträge warten`
-                    : `${work.reviews} Wiederholungen warten`}
+                    ? `${work.fresh} neue ${work.fresh === 1 ? 'Vokabel wartet' : 'Vokabeln warten'}`
+                    : `${work.reviews} ${work.reviews === 1 ? 'Wiederholung wartet' : 'Wiederholungen warten'}`}
             </h2>
             <p className="mt-1.5 text-[14.5px] text-muted">
               {allDone
@@ -78,17 +80,30 @@ export function Home() {
             <div className="mt-6 flex flex-wrap gap-3">
               {allDone ? (
                 <>
-                  <Button size="lg" onClick={() => navigate('session/ahead')}>
-                    Vorausarbeiten <IconArrowRight size={18} />
-                  </Button>
+                  {extraBatch > 0 ? (
+                    <Button size="lg" onClick={() => navigate('session/new')}>
+                      {extraBatch} weitere neue Vokabeln <IconArrowRight size={18} />
+                    </Button>
+                  ) : (
+                    <Button size="lg" onClick={() => navigate('session/ahead')}>
+                      Vorausarbeiten <IconArrowRight size={18} />
+                    </Button>
+                  )}
                   <Button size="lg" variant="secondary" onClick={() => navigate('learn')}>
                     Lernbereich
                   </Button>
                 </>
               ) : (
-                <Button size="lg" onClick={() => navigate('session/daily')} className="min-w-[220px]">
-                  {snap.activeToday ? 'Weiterlernen' : 'Lerneinheit starten'} <IconArrowRight size={18} />
-                </Button>
+                <>
+                  <Button size="lg" onClick={() => navigate('session/daily')} className="min-w-[220px]">
+                    {snap.activeToday ? 'Weiterlernen' : 'Lerneinheit starten'} <IconArrowRight size={18} />
+                  </Button>
+                  {work.fresh === 0 && extraBatch > 0 && (
+                    <Button size="lg" variant="secondary" onClick={() => navigate('session/new')}>
+                      + {extraBatch} neue Vokabeln
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>

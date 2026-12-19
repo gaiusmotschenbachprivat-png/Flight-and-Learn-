@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCourse, useStore } from '../db/store'
 import { allItems, newMilestones, snapshot, stageStatus, type MilestoneDef } from '../domain/course'
 import { sessionEndNote } from '../domain/companion'
-import { buildSession, retryStep, type SessionMode, type SessionPlan, type Step } from '../domain/session'
+import { buildSession, introSteps, nextNewItems, retryStep, type SessionMode, type SessionPlan, type Step } from '../domain/session'
 import { useSpeech, useSpeechAvailable, stopSpeaking } from '../audio/speech'
 import { CompanionBubble } from '../ui/Companion'
 import { IconArrowRight, IconClose, IconSpark } from '../ui/icons'
@@ -126,14 +126,23 @@ function SessionRunner({ mode, listId, topicId }: { mode: SessionMode; listId?: 
       markKnown(step.itemId)
       setResults((x) => [...x, { itemId: step.itemId, correct: true, isNew: true }])
       // the check exercise for this item is no longer needed
-      const next = queue.filter((s, i) => i <= index || s.itemId !== step.itemId)
+      let next = queue.filter((s, i) => i <= index || s.itemId !== step.itemId)
+      // a known word does not count toward the daily goal: bring in the next new word instead
+      const ex = step.exercise
+      if ((mode === 'daily' || mode === 'new') && ex.type === 'intro' && ex.item.kind === 'word') {
+        const st = useStore.getState()
+        const c = st.courses[st.profile.targetLang]
+        const inQueue = new Set(next.map((q) => q.itemId))
+        const replacement = c ? nextNewItems(c, 'word', inQueue.size + 5).find((i) => !inQueue.has(i.id)) : undefined
+        if (replacement) next = [...next, ...introSteps(replacement, { pool: items, tts, active: false, recentMistake: false })]
+      }
       setQueue(next)
       advance(next)
     } else advance(queue)
   }
 
   if (finished) {
-    return <Summary plan={plan} results={results} reached={reached} companion={companionOn} mode={mode} />
+    return <Summary plan={plan} results={results} reached={reached} companion={companionOn} />
   }
 
   const progressValue = index / Math.max(1, queue.length)
@@ -175,13 +184,11 @@ function Summary({
   results,
   reached,
   companion,
-  mode,
 }: {
   plan: SessionPlan
   results: { itemId: string; correct: boolean; isNew: boolean }[]
   reached: MilestoneDef[]
   companion: boolean
-  mode: SessionMode
 }) {
   const course = useCourse()
   const profile = useStore((s) => s.profile)
@@ -192,7 +199,8 @@ function Summary({
   const rate = answered ? correct / answered : 0
   const goalReached = snap.remainingNew === 0 && snap.dueToday === 0
   const note = sessionEndNote(rate, fresh, snap.streak, goalReached)
-  const moreWork = snap.dueToday + Math.min(snap.remainingNew, snap.newAvailable)
+  const moreWork = snap.dueToday + Math.min(snap.remainingNew, snap.newWordsAvailable)
+  const extraBatch = snap.remainingNew === 0 && snap.newWordsAvailable > 0 ? Math.min(profile.dailyNew, snap.newWordsAvailable) : 0
   const today = course.days[snap.today]
 
   if (plan.steps.length === 0) {
@@ -222,7 +230,7 @@ function Summary({
           <SumStat label="Neu gelernt" value={fresh} />
         </div>
         <div className="mt-3 rounded-lg border border-line bg-surface px-5 py-4 text-[14px] text-muted">
-          Heute insgesamt: <span className="text-ink">{today?.newLearned ?? 0}</span> neu · <span className="text-ink">{today?.reviews ?? 0}</span> Wiederholungen ·{' '}
+          Heute insgesamt: <span className="text-ink">{snap.newToday}</span> neue Vokabeln · <span className="text-ink">{today?.reviews ?? 0}</span> Wiederholungen ·{' '}
           <span className="text-ink">{Math.round((today?.seconds ?? 0) / 60)}</span> Min.
         </div>
         {companion && (
@@ -245,7 +253,12 @@ function Summary({
         )}
         {plan.note && <p className="mt-4 text-[13.5px] text-muted">{plan.note}</p>}
         <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          {moreWork > 0 && mode === 'daily' && (
+          {extraBatch > 0 && (
+            <Button size="lg" variant="secondary" onClick={() => navigate(`session/new?r=${Date.now()}`)}>
+              {extraBatch} weitere neue Vokabeln
+            </Button>
+          )}
+          {moreWork > 0 && (
             <Button size="lg" variant="secondary" onClick={() => navigate(`session/daily?r=${Date.now()}`)}>
               Weiterlernen ({moreWork})
             </Button>

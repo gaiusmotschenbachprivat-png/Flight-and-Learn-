@@ -21,7 +21,8 @@ describe('Italian content pack', () => {
       expect(i.lang).toBe('it')
       if (i.kind === 'word' && i.pos === 'noun') {
         expect(i.gender, i.id).toBeTruthy()
-        expect(i.article, i.id).toBeTruthy()
+        // only month names and similar are used without an article
+        if (!i.article) expect(i.plural, i.id).toBeUndefined()
       }
       if (i.example) expect(i.exampleTranslation, i.id).toBeTruthy()
     }
@@ -56,5 +57,17 @@ describe('Italian content pack', () => {
   it('only Italian has a built-in course; the others are marked as such', () => {
     expect(hasCourse('it')).toBe(true)
     for (const l of LANGUAGE_ORDER.filter((x) => x !== 'it')) expect(hasCourse(l)).toBe(false)
+  })
+  it('has a vocabulary of well over 2000 words from A1 to B1', () => {
+    const words = pack.items.filter((i) => i.kind === 'word')
+    expect(words.length).toBeGreaterThan(2000)
+    for (const lvl of ['A1', 'A2', 'B1']) expect(words.filter((w) => w.level === lvl).length).toBeGreaterThan(500)
+  })
+  it('every word has a pronunciation, every verb six present forms', () => {
+    for (const w of pack.items.filter((i) => i.kind === 'word')) {
+      expect(w.pronunciation, w.term).toBeTruthy()
+      expect(w.term, w.id).not.toMatch(/[a-z][AEIOU]/)
+      if (w.pos === 'verb') expect(w.forms?.length, w.term).toBeGreaterThanOrEqual(6)
+    }
   })
 })
