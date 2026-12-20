@@ -6,7 +6,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), paper = $('#paper'), linesEl = $('#lines'), caretEl = $('#caret');
 const input = $('#input'), carriage = $('#carriage'), capsule = $('#capsule'), rail = $('#rail');
 const placeholder = $('#placeholder'), hint = $('#hint');
-const tmark = $('.tmark');
+const tmark = $('.tbar');
 
 const STORE = 'schreibmappe.v1';
 
@@ -472,6 +472,54 @@ function renderStamp(kind) {
     <g fill="none" stroke="rgba(40,30,25,.45)" stroke-width="1.2"><circle cx="16" cy="68" r="15"/><path d="M28 60c8-3 16 3 24 0s16 3 26 0M30 66c8-3 16 3 24 0s16 3 24 0M30 72c8-3 16 3 24 0s16 3 24 0"/></g></svg>`;
 }
 
+/* ------------------------------------------------------------------ Bewegung des Zeigers (Typenhebel) */
+const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const Motion = {
+  cur: null,
+  play(el, frames, opts) { if (reduceMotion || !el.animate) return null; return el.animate(frames, opts); },
+  // Buchstabe: Hebel schnellt aus dem Typenkorb hoch, schlägt ans Papier und fällt zurück
+  strike(ch) {
+    const s = G.s, code = ch.charCodeAt(0);
+    // jede Taste kommt aus einem anderen Winkel des Typenkorbs
+    const ang = ((((code * 37) % 13) - 6) * 1.4).toFixed(1);
+    const up = (-10 * s).toFixed(1), rest = (-6 * s).toFixed(1), drop = (1.6 * s).toFixed(1);
+    if (this.cur) this.cur.cancel();
+    this.cur = this.play(tmark, [
+      { transform: 'translateY(0) rotate(0deg) scaleY(1)', easing: 'cubic-bezier(.5,0,.9,.4)' },
+      { transform: `translateY(${up}px) rotate(${ang}deg) scaleY(1.18)`, offset: .32, easing: 'linear' },
+      { transform: `translateY(${(up * .82).toFixed(1)}px) rotate(${ang}deg) scaleY(.94)`, offset: .4, easing: 'cubic-bezier(.2,.6,.3,1)' },   // Anschlag
+      { transform: `translateY(${rest}px) rotate(${(ang * .3).toFixed(1)}deg) scaleY(1.02)`, offset: .55, easing: 'cubic-bezier(.4,0,.6,1)' },
+      { transform: `translateY(${drop}px) rotate(${(-ang * .15).toFixed(1)}deg) scaleY(.98)`, offset: .82 },
+      { transform: 'translateY(0) rotate(0deg) scaleY(1)' },
+    ], { duration: 170 });
+    // Kapsel federt beim Anschlag kurz nach
+    this.play(capsule, [{ transform: 'translateY(0)' }, { transform: `translateY(${(1.4 * s).toFixed(1)}px)`, offset: .4 }, { transform: 'translateY(0)' }], { duration: 120, easing: 'ease-out' });
+  },
+  // Leertaste: kein Anschlag, nur der Wagen rückt – Zeiger wippt leicht
+  space() {
+    if (this.cur) this.cur.cancel();
+    this.cur = this.play(tmark, [{ transform: 'none' }, { transform: `translateY(${(1.5 * G.s).toFixed(1)}px) rotate(2deg)`, offset: .35 }, { transform: `translateY(${(-.6 * G.s).toFixed(1)}px)`, offset: .7 }, { transform: 'none' }], { duration: 130, easing: 'ease-out' });
+  },
+  back() {
+    if (this.cur) this.cur.cancel();
+    this.cur = this.play(tmark, [{ transform: 'none' }, { transform: `translateY(${(-2.5 * G.s).toFixed(1)}px) rotate(-6deg)`, offset: .3 }, { transform: 'rotate(2deg)', offset: .7 }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+  },
+  // Zeilenschaltung: Zeiger neigt sich gegen die Fahrtrichtung und schwingt am Anschlag aus
+  ret(fromCol) {
+    const dur = Math.round(180 + Math.min(1, fromCol / G.cols) * 220);
+    if (this.cur) this.cur.cancel();
+    this.cur = this.play(tmark, [
+      { transform: 'none' },
+      { transform: `translateY(${(1.5 * G.s).toFixed(1)}px) rotate(14deg)`, offset: .18 },
+      { transform: `translateY(${(1 * G.s).toFixed(1)}px) rotate(10deg)`, offset: .8 },
+      { transform: 'rotate(-7deg)', offset: .88 },
+      { transform: 'rotate(3deg)', offset: .95 },
+      { transform: 'none' },
+    ], { duration: dur + 160, easing: 'ease-out' });
+    this.play(capsule, [{ transform: 'none' }, { transform: `translateX(${(3 * G.s).toFixed(1)}px)`, offset: dur / (dur + 160) }, { transform: 'none' }], { duration: dur + 160, easing: 'ease-out' });
+  },
+};
+
 /* ------------------------------------------------------------------ Eingabe */
 let lastValue = '', lastSel = 0, typingTimer = 0;
 function sync() { lastValue = input.value; lastSel = input.selectionEnd; }
@@ -499,16 +547,16 @@ input.addEventListener('input', () => {
   if (diff > 0) {
     const ins = v.slice(sel - diff, sel);
     const last = ins[ins.length - 1];
-    if (last === '\n') { const from = prevCaret.col; freshIdx = -1; renderText(); place({ typed: true }); Sound.ret(from / G.cols); haptic(1.6); }
+    if (last === '\n') { const from = prevCaret.col; freshIdx = -1; renderText(); place({ typed: true }); Sound.ret(from / G.cols); haptic(1.6); Motion.ret(from); }
     else {
       freshIdx = sel - 1; renderText();
       const r = place({ typed: true });
       if (r.lineChanged) Sound.ret(1); else if (last === ' ') Sound.space(); else Sound.key();
       haptic(last === ' ' ? .7 : 1);
-      tmark.animate([{ transform: 'none' }, { transform: `translateY(${(-1.5 * G.s).toFixed(2)}px)` }, { transform: 'none' }], { duration: 90, easing: 'ease-out' });
+      if (r.lineChanged) Motion.ret(G.cols); else if (last === ' ') Motion.space(); else Motion.strike(last);
     }
   } else if (diff < 0) {
-    freshIdx = -1; renderText(); place(); Sound.back(); haptic(.6);
+    freshIdx = -1; renderText(); place(); Sound.back(); haptic(.6); Motion.back();
   } else { freshIdx = -1; renderText(); place(); }
   sync();
   // neue A4-Seite erreicht: Papier wird nachgezogen
