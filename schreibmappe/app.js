@@ -6,8 +6,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), paper = $('#paper'), linesEl = $('#lines'), caretEl = $('#caret');
 const input = $('#input'), carriage = $('#carriage'), capsule = $('#capsule'), rail = $('#rail');
 const placeholder = $('#placeholder'), hint = $('#hint');
+const tmark = $('.tmark');
 
-const MAX_CHARS = 3000;
 const STORE = 'schreibmappe.v1';
 
 /* ------------------------------------------------------------------ Kataloge */
@@ -83,6 +83,8 @@ function load() {
   // Papierkorb: nach 30 Tagen endgültig weg
   const cutoff = Date.now() - 30 * 864e5;
   st.docs = st.docs.filter(d => !d.deleted || d.deleted > cutoff);
+  // Endlospapier: frühere Einzelseiten zu einem durchgehenden Text zusammenführen
+  st.docs.forEach(d => { if (!Array.isArray(d.pages) || !d.pages.length) d.pages = ['']; if (d.pages.length > 1) d.pages = [d.pages.join('\n\n')]; d.page = 0; });
   return st;
 }
 state = load();
@@ -139,12 +141,33 @@ document.documentElement.style.setProperty('--tex', `url(${makeTexture(false)})`
 document.documentElement.style.setProperty('--tex-dark', `url(${makeTexture(true)})`);
 
 /* ------------------------------------------------------------------ Klang */
+function silentWavURL() {
+  // 0,5 s Stille als WAV – hält auf älteren iPads die Audio-Sitzung auf "Wiedergabe" (spielt trotz Stummschalter)
+  const n = 4000, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
 const Sound = {
-  ctx: null, out: null, noise: null,
+  ctx: null, out: null, noise: null, unlocked: false, keepAlive: null,
+  // Muss aus einer Berührung/Taste heraus aufgerufen werden (Safari-Regel)
+  unlock() {
+    this.init(); const c = this.ctx; if (!c) return;
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
+    if (c.state !== 'running') c.resume().catch(() => {});
+    if (!this.unlocked) {
+      const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0);
+      if (!navigator.audioSession) {
+        try { const a = this.keepAlive = new Audio(silentWavURL()); a.loop = true; a.setAttribute('playsinline', ''); a.volume = 0.01; a.play().catch(() => {}); } catch (e) {}
+      }
+      this.unlocked = true;
+    } else if (this.keepAlive && this.keepAlive.paused) this.keepAlive.play().catch(() => {});
+  },
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-    const ctx = this.ctx = new C();
+    const ctx = this.ctx = new C({ latencyHint: 'interactive' });
     this.out = ctx.createGain(); this.out.connect(ctx.destination);
     // etwas Raum: kurzer Hall über Faltung mit abklingendem Rauschen
     const conv = ctx.createConvolver(), len = ctx.sampleRate * .35, ir = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -169,7 +192,7 @@ const Sound = {
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(gain, .0002), t + .003); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
     o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + .02);
   },
-  ready() { if (!this.ctx || this.v === 0) return false; if (this.ctx.state === 'suspended') this.ctx.resume(); return true; },
+  ready() { if (!this.ctx || this.v === 0) return false; if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return true; },
   key() {
     if (!this.ready()) return; const t = this.ctx.currentTime + .002, v = this.v, r = Math.random(), sf = this.soft ? .55 : 1;
     this.burst(t, .028, (2400 + r * 1100) * sf, 1.1, .9 * v);           // Typenhebel trifft
@@ -212,7 +235,7 @@ const Sound = {
   },
   bell() {
     const s = S(); if (!this.ctx || s.bell === 'aus' || s.sound === 'aus') return;
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const c = this.ctx, t = c.currentTime + .005, bv = s.volume * (s.bell === 'leise' ? .22 : .55);
     [[2093, 1, 1.6], [2093 * 2.76, .32, .7], [2093 * 5.4, .12, .35], [2093 * .5, .1, 1]].forEach(([f, a, d]) => {
       const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = f;
@@ -221,6 +244,10 @@ const Sound = {
     });
   },
 };
+// Jede Berührung und jeder Tastendruck gibt den Ton frei (Safari verlangt eine Nutzeraktion)
+['touchend', 'click', 'keydown', 'pointerup'].forEach(ev => document.addEventListener(ev, () => Sound.unlock(), { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Sound.ctx && Sound.ctx.state !== 'running') Sound.ctx.resume().catch(() => {}); });
+
 function haptic(kind = 1) {
   const h = S().haptics; if (h === 'aus' || !navigator.vibrate) return;
   const ms = { leicht: 5, mittel: 10, stark: 18 }[h] * kind; try { navigator.vibrate(Math.round(ms)); } catch (e) {}
@@ -271,9 +298,9 @@ function wrap(text, cols) {
   return out;
 }
 function posOf(lines, idx) {
-  let li = 0;
-  for (let i = 0; i < lines.length; i++) { if (lines[i].start <= idx) li = i; else break; }
-  return { line: li, col: Math.min(idx - lines[li].start, G.cols) };
+  let lo = 0, hi = lines.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (lines[m].start <= idx) lo = m; else hi = m - 1; }
+  return { line: lo, col: Math.min(idx - lines[lo].start, G.cols) };
 }
 
 /* deterministischer Zufall je Zeichen → gleichmäßig "gealterter" Anschlag */
@@ -282,37 +309,69 @@ const esc = ch => ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp
 
 let layout = [], lastLen = 0, freshIdx = -1, prevCaret = { line: 0, col: 0 }, bellRung = -1;
 
+const lineCache = new Map();
+let renderedGeo = '', paperLen = 0;
+const breaksEl = document.createElement('div'); breaksEl.id = 'breaks'; paper.insertBefore(breaksEl, linesEl);
+
+function rowHTML(text, L, rib, fresh) {
+  let row = '';
+  for (let i = L.start; i < L.end; i++) {
+    const ch = text[i];
+    if (ch === ' ') { row += '<i> </i>'; continue; }
+    const h = hash(i, ch.charCodeAt(0)), j = rib.jitter;
+    const dy = (((h & 255) / 255) - .5) * .9 * j, dx = ((((h >>> 8) & 255) / 255) - .5) * .5 * j;
+    const rot = ((((h >>> 16) & 255) / 255) - .5) * 2.2 * j;
+    const op = 1 - (((h >>> 24) & 255) / 255) * rib.fade;
+    row += `<i${i === fresh ? ' class="f"' : ''} style="--j:translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px) rotate(${rot.toFixed(2)}deg);opacity:${op.toFixed(2)}">${esc(ch)}</i>`;
+  }
+  return row;
+}
+
 function renderText() {
   const d = doc(), text = input.value, rib = RIBBONS[d.ribbon] || RIBBONS.eingearbeitet;
   layout = wrap(text, G.cols);
-  let html = '';
-  for (let li = 0; li < layout.length; li++) {
-    const L = layout[li]; if (L.end <= L.start) continue;
-    let row = '';
-    for (let i = L.start; i < L.end; i++) {
-      const ch = text[i];
-      if (ch === ' ') { row += '<i> </i>'; continue; }
-      const h = hash(i, ch.charCodeAt(0)), j = rib.jitter;
-      const dy = (((h & 255) / 255) - .5) * .9 * j, dx = ((((h >>> 8) & 255) / 255) - .5) * .5 * j;
-      const rot = ((((h >>> 16) & 255) / 255) - .5) * 2.2 * j;
-      const op = 1 - (((h >>> 24) & 255) / 255) * rib.fade;
-      row += `<i${i === freshIdx ? ' class="f"' : ''} style="--j:translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px) rotate(${rot.toFixed(2)}deg);opacity:${op.toFixed(2)}">${esc(ch)}</i>`;
+  const geo = `${G.cw}|${G.lineH}|${G.mL}|${G.topM}|${d.ribbon}|${G.cols}`;
+  if (geo !== renderedGeo) { linesEl.textContent = ''; lineCache.clear(); renderedGeo = geo; }
+  // Nur die Zeilen rund um die Schreibstelle zeichnen – so bleibt auch ein sehr langer Text flüssig
+  const cl = posOf(layout, input.selectionEnd ?? text.length).line;
+  const above = Math.ceil(G.vh / G.lineH) + 4, from = Math.max(0, cl - above), to = Math.min(layout.length - 1, cl + Math.ceil((G.vh - G.base) / G.lineH) + 4);
+  for (const [li, e] of lineCache) if (li < from || li > to) { e.el.remove(); lineCache.delete(li); }
+  for (let li = from; li <= to; li++) {
+    const L = layout[li], fresh = freshIdx >= L.start && freshIdx < L.end ? freshIdx : -1;
+    const key = `${L.start}|${fresh}|${text.slice(L.start, L.end)}`;
+    let e = lineCache.get(li);
+    if (e && e.key === key) continue;
+    if (!e) {
+      e = { el: document.createElement('div') }; e.el.className = 'ln';
+      e.el.style.top = `${(G.topM + li * G.lineH - G.fs * .82).toFixed(1)}px`; e.el.style.left = `${G.mL.toFixed(1)}px`;
+      linesEl.appendChild(e.el); lineCache.set(li, e);
     }
-    html += `<div class="ln" style="top:${(G.topM + li * G.lineH - G.fs * .82).toFixed(1)}px;left:${G.mL.toFixed(1)}px">${row}</div>`;
+    e.key = key; e.el.innerHTML = rowHTML(text, L, rib, fresh);
   }
-  linesEl.innerHTML = html;
+  // Papier wächst seitenweise mit (Endlosrolle), Seitenwechsel als feine Perforation
+  const pages = Math.max(1, Math.ceil(layout.length / G.lines));
+  if (pages !== paperLen) {
+    paperLen = pages;
+    paper.style.height = `${Math.max(G.H, G.topM + pages * G.lines * G.lineH + 64 * G.s).toFixed(0)}px`;
+    let b = '';
+    for (let k = 1; k < pages; k++) b += `<div class="pbreak" style="top:${(G.topM + (k * G.lines - .62) * G.lineH).toFixed(1)}px"><span>A4 · ${k + 1}</span></div>`;
+    breaksEl.innerHTML = b;
+  }
   const empty = text.length === 0;
   placeholder.hidden = !empty; hint.hidden = !empty;
-  updateCounter();
+  updateCounter(cl);
 }
 
-function updateCounter() {
+function pageInfo(cl) {
+  if (cl === undefined) cl = posOf(layout, input.selectionEnd ?? input.value.length).line;
+  return { page: Math.floor(cl / G.lines) + 1, pages: Math.max(1, Math.ceil(layout.length / G.lines)) };
+}
+function updateCounter(cl) {
   const c = $('#counter'), n = input.value.length;
-  c.textContent = `${n.toLocaleString('de-DE')} / ${MAX_CHARS.toLocaleString('de-DE')}`;
-  c.classList.toggle('full', n >= MAX_CHARS);
+  c.textContent = `${n.toLocaleString('de-DE')} Zeichen`;
   c.classList.toggle('hide', !S().counter);
-  const d = doc();
-  $('#btn-page').innerHTML = `A4&nbsp;&nbsp;${d.page + 1} / ${d.pages.length}`;
+  const p = pageInfo(cl);
+  $('#btn-page').innerHTML = `A4&nbsp;&nbsp;${p.page} / ${p.pages}`;
 }
 
 /* ------------------------------------------------------------------ Platzierung */
@@ -359,7 +418,7 @@ function applyGeometry() {
   const sideW = Math.max(0, G.left);
   $('.side-l').style.width = $('.side-r').style.width = `${sideW}px`;
   const well = $('#well'); well.style.left = `${G.left}px`; well.style.width = `${G.W}px`;
-  paper.style.width = `${G.W}px`; paper.style.height = `${G.H}px`;
+  paper.style.width = `${G.W}px`;
   paper.style.setProperty('--paper', (PAPERS[d.paper] || PAPERS.naturbeige).bg);
   paper.style.setProperty('--ink', (INKS[d.ink] || INKS.original).color);
   paper.style.setProperty('--rx', `${(470 * G.s).toFixed(0)}px`);
@@ -368,6 +427,8 @@ function applyGeometry() {
   paper.style.setProperty('--lamp', (LAMPS[st.lamp] || LAMPS.warm).c);
   paper.style.setProperty('--tex-o', st.texture ? 1 : 0);
   paper.classList.toggle('flat', !st.curved);
+  // Wölbung in px, damit sie gleich bleibt, auch wenn die Rolle länger wird
+  paper.style.borderRadius = st.curved ? `${(G.W * .14).toFixed(0)}px ${(G.W * .14).toFixed(0)}px 0 0 / ${(G.W * .4).toFixed(0)}px ${(G.W * .4).toFixed(0)}px 0 0` : '6px 6px 0 0';
   linesEl.style.fontSize = `${G.fs.toFixed(2)}px`;
   linesEl.style.setProperty('--cw', `${G.cw.toFixed(3)}px`);
   placeholder.style.cssText = `left:${G.mL}px;top:${G.topM - G.fs * .82}px;font-size:${G.fs}px;letter-spacing:${(G.cw - G.fs * .6).toFixed(2)}px`;
@@ -388,6 +449,7 @@ function applyGeometry() {
   app.classList.toggle('night', !!st.night);
   app.classList.toggle('no-machine', !st.showMachine);
   app.classList.toggle('autohide', !!st.autohide);
+  paperLen = 0;
   renderText();
   place({ instant: true });
 }
@@ -419,7 +481,7 @@ function loadPage() {
   input.value = d.pages[d.page] || '';
   const end = input.value.length;
   try { input.setSelectionRange(end, end); } catch (e) {}
-  sync(); freshIdx = -1; bellRung = -1;
+  sync(); freshIdx = -1; bellRung = -1; paperLen = 0;
   renderText();
   prevCaret = posOf(layout, end);
   place({ instant: true });
@@ -431,18 +493,7 @@ input.addEventListener('beforeinput', e => {
 });
 
 input.addEventListener('input', () => {
-  const v = input.value, old = lastValue;
-  // Grenzen der Seite prüfen
-  const tooMany = v.length > MAX_CHARS;
-  const tooLong = !tooMany && wrap(v, G.cols).length > G.lines;
-  if ((tooMany || tooLong) && v.length > old.length) {
-    const inserted = v.slice(lastSel, lastSel + (v.length - old.length));
-    input.value = old; try { input.setSelectionRange(lastSel, lastSel); } catch (e) {}
-    if (inserted.includes('\n') && doc().page === doc().pages.length - 1) { newPage(); return; }
-    Sound.bell(); haptic(1.5);
-    toast(tooMany ? 'Seite voll · 3.000 Zeichen' : 'Seite voll · ↵ für eine neue Seite');
-    return;
-  }
+  const v = input.value, old = lastValue, pageBefore = Math.floor(prevCaret.line / G.lines);
   const diff = v.length - old.length;
   const sel = input.selectionEnd;
   if (diff > 0) {
@@ -454,13 +505,15 @@ input.addEventListener('input', () => {
       const r = place({ typed: true });
       if (r.lineChanged) Sound.ret(1); else if (last === ' ') Sound.space(); else Sound.key();
       haptic(last === ' ' ? .7 : 1);
-      carriage.classList.remove('hit'); void carriage.offsetWidth; carriage.classList.add('hit');
+      tmark.animate([{ transform: 'none' }, { transform: `translateY(${(-1.5 * G.s).toFixed(2)}px)` }, { transform: 'none' }], { duration: 90, easing: 'ease-out' });
     }
   } else if (diff < 0) {
     freshIdx = -1; renderText(); place(); Sound.back(); haptic(.6);
   } else { freshIdx = -1; renderText(); place(); }
   sync();
-  const d = doc(); d.pages[d.page] = v; d.updated = Date.now(); save();
+  // neue A4-Seite erreicht: Papier wird nachgezogen
+  if (diff > 0 && Math.floor(prevCaret.line / G.lines) > pageBefore) { Sound.feed(); toast(`Seite ${Math.floor(prevCaret.line / G.lines) + 1}`); }
+  const d = doc(); d.pages[0] = v; d.page = 0; d.updated = Date.now(); save();
   app.classList.add('typing'); clearTimeout(typingTimer); typingTimer = setTimeout(() => app.classList.remove('typing'), 2200);
 });
 
@@ -524,25 +577,20 @@ function toggleNight(force) {
 
 /* ------------------------------------------------------------------ Seiten */
 function newPage() {
-  const d = doc();
-  d.pages[d.page] = input.value;
-  d.pages.splice(d.page + 1, 0, '');
-  Sound.feed(); haptic(2);
-  // Blatt nach oben ausspannen, neues Blatt einziehen
-  paper.style.setProperty('--feed', '420ms');
-  paper.style.transform = `translate3d(${G.left}px, ${-G.H - 40}px, 0)`;
-  setTimeout(() => {
-    d.page += 1; d.updated = Date.now(); save();
-    applyGeometry(); loadPage();
-    paper.style.setProperty('--feed', '0ms');
-    paper.style.transform = `translate3d(${G.left}px, ${G.vh + 20}px, 0)`;
-    void paper.offsetWidth;
-    requestAnimationFrame(() => { paper.style.setProperty('--feed', '520ms'); place({ instant: false }); paper.style.transform = `translate3d(${G.left}px, ${(G.base - G.topM).toFixed(1)}px, 0)`; });
-    toast(`Seite ${d.page + 1}`);
-  }, 430);
+  // so viele Zeilenschaltungen, bis die nächste A4-Seite beginnt
+  const p = pageInfo(), lastLine = layout.length - 1;
+  const target = Math.max(p.pages, Math.floor(lastLine / G.lines) + 1) * G.lines;
+  const end = input.value.length;
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(end, end);
+  input.setRangeText('\n'.repeat(Math.max(1, target - lastLine)), end, end, 'end');
+  input.dispatchEvent(new Event('input'));
 }
 function gotoPage(i) {
-  const d = doc(); d.pages[d.page] = input.value; d.page = i; save(); loadPage(); updateCounter();
+  const L = layout[Math.min(layout.length - 1, (i - 1) * G.lines)];
+  const pos = L ? L.start : 0;
+  input.setSelectionRange(pos, pos); lastSel = pos;
+  renderText(); place(); Sound.ret(1);
 }
 
 /* ------------------------------------------------------------------ Menüs */
@@ -565,14 +613,13 @@ function closeMenu() { menuEl.hidden = true; if (!isPanelOpen()) scrim.hidden = 
 scrim.addEventListener('click', () => { closeMenu(); closePanels(); });
 
 $('#btn-page').onclick = e => {
-  const d = doc();
-  const items = [{ head: `${(PAPERS[d.paper] || PAPERS.naturbeige).name} · A4` }];
-  d.pages.forEach((p, i) => items.push({ label: `Seite ${i + 1}${p ? ' · ' + p.trim().split('\n')[0].slice(0, 16) : ' · leer'}`, on: i === d.page, run: () => gotoPage(i) }));
-  items.push('-', { label: 'Neue Seite einspannen', run: newPage });
-  if (d.pages.length > 1) items.push({ label: 'Diese Seite entfernen', run: () => {
-    if (input.value && !confirm('Diese Seite mit Text entfernen?')) return;
-    d.pages.splice(d.page, 1); d.page = Math.max(0, d.page - 1); save(); loadPage(); toast('Seite entfernt');
-  } });
+  const d = doc(), p = pageInfo(), text = input.value;
+  const items = [{ head: `${(PAPERS[d.paper] || PAPERS.naturbeige).name} · A4 · endlos` }];
+  for (let i = 1; i <= p.pages; i++) {
+    const L = layout[(i - 1) * G.lines], snippet = L ? text.slice(L.start, L.start + 18).trim() : '';
+    items.push({ label: `Seite ${i}${snippet ? ' · ' + snippet : ''}`, on: i === p.page, run: () => gotoPage(i) });
+  }
+  items.push('-', { label: 'Neue Seite beginnen', run: newPage }, { label: 'Zum Textende', run: () => { const n = input.value.length; input.setSelectionRange(n, n); lastSel = n; renderText(); place(); } });
   openMenu(e.currentTarget, items);
 };
 
@@ -580,14 +627,14 @@ $('#btn-more').onclick = e => {
   const st = S();
   openMenu(e.currentTarget, [
     { label: 'Neuer Brief', run: () => openDoc(createDoc()) },
-    { label: 'Neue Seite einspannen', run: newPage },
+    { label: 'Neue Seite beginnen', run: newPage },
     '-',
     { label: st.night ? 'Nachtlicht ausschalten' : 'Nachtlicht einschalten', run: () => toggleNight() },
     { label: 'Tastatur zeigen', run: focusInput },
     { label: document.fullscreenElement ? 'Vollbild beenden' : 'Vollbild', run: toggleFullscreen },
     '-',
-    { label: 'Seite leeren', run: () => {
-      if (!input.value || confirm('Den Text dieser Seite löschen?')) { input.value = ''; const d = doc(); d.pages[d.page] = ''; save(); loadPage(); Sound.feed(); }
+    { label: 'Brief leeren', run: () => {
+      if (!input.value || confirm('Den ganzen Text dieses Briefs löschen?')) { input.value = ''; const d = doc(); d.pages = ['']; d.page = 0; save(); loadPage(); Sound.feed(); }
     } },
   ], 'right');
 };
@@ -627,7 +674,7 @@ function download(name, data, type) {
 }
 async function exportImage() {
   const d = doc(); d.pages[d.page] = input.value;
-  const text = d.pages[d.page], W = 1240, H = Math.round(W * 1.4142), k = W / G.W;
+  const text = d.pages[d.page], pg = pageInfo().page, W = 1240, H = Math.round(W * 1.4142), k = W / G.W;
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
   g.fillStyle = (PAPERS[d.paper] || PAPERS.naturbeige).bg; g.fillRect(0, 0, W, H);
   const tex = new Image(); tex.src = getComputedStyle(document.documentElement).getPropertyValue('--tex').trim().slice(4, -1);
@@ -636,7 +683,7 @@ async function exportImage() {
   await document.fonts.load(`${G.fs * k}px "Special Elite"`).catch(() => {});
   g.font = `${G.fs * k}px "Special Elite", monospace`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   const ink = (INKS[d.ink] || INKS.original).color, rib = RIBBONS[d.ribbon] || RIBBONS.eingearbeitet;
-  const lines = wrap(text, G.cols), topM = 150 * k * G.s;
+  const lines = wrap(text, G.cols).slice((pg - 1) * G.lines, pg * G.lines), topM = 150 * k * G.s;
   lines.forEach((L, li) => {
     for (let i = L.start; i < L.end; i++) {
       const ch = text[i]; if (ch === ' ') continue;
@@ -649,7 +696,7 @@ async function exportImage() {
     }
   });
   c.toBlob(async blob => {
-    const file = new File([blob], `${docTitle(d)}.png`, { type: 'image/png' });
+    const file = new File([blob], `${docTitle(d)} – Seite ${pg}.png`, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     download(file.name, blob);
   }, 'image/png');
@@ -696,7 +743,7 @@ function renderBox() {
   body.appendChild(rowEl({ title: 'Neuer Brief', sub: `${PAPERS[S().paper].name} · ${INKS[S().ink].name}`, onClick: () => openDoc(createDoc()), chevron: true }));
   state.docs.filter(d => !d.deleted).sort((a, b) => b.updated - a.updated).forEach(d => {
     const chars = d.pages.reduce((n, p) => n + p.length, 0);
-    const r = rowEl({ title: docTitle(d), sub: `${fmtDate(d.updated)} · ${d.pages.length} S. · ${chars} Z.`, onClick: () => openDoc(d) });
+    const r = rowEl({ title: docTitle(d), sub: `${fmtDate(d.updated)} · ${chars.toLocaleString('de-DE')} Zeichen`, onClick: () => openDoc(d) });
     r.classList.add('doc-row'); if (d.id === state.current) r.classList.add('current');
     const x = document.createElement('span'); x.className = 'del'; x.textContent = '✕'; x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'Löschen');
     x.onclick = ev => {
@@ -750,7 +797,7 @@ const PAGES = {
     { slider: 'Lautstärke', key: 'volume', min: 0, max: 1, step: .05, fmt: v => `${Math.round(v * 100)} %` },
     { sec: 'Glocke am Zeilenende' }, ...choiceList('bell', BELLS),
     { sec: 'Haptik', sub: 'Vibration – nur auf Geräten, die sie unterstützen' }, ...choiceList('haptics', HAPTICS),
-    { button: 'Probeanschlag', run: () => { Sound.init(); Sound.key(); setTimeout(() => Sound.key(), 140); setTimeout(() => Sound.space(), 280); setTimeout(() => Sound.key(), 400); setTimeout(() => Sound.bell(), 600); setTimeout(() => Sound.ret(1), 1100); haptic(); } },
+    { button: 'Probeanschlag', run: () => { Sound.unlock(); Sound.key(); setTimeout(() => Sound.key(), 140); setTimeout(() => Sound.space(), 280); setTimeout(() => Sound.key(), 400); setTimeout(() => Sound.bell(), 600); setTimeout(() => Sound.ret(1), 1100); haptic(); } },
   ] }),
   night: () => ({ title: 'Nachtlicht', items: [
     { check: 'Nachtlicht', key: 'night', sub: 'Eine kleine Lampe in der Kapsel beleuchtet die Zeile' },
@@ -774,7 +821,7 @@ const PAGES = {
     } },
   ] }),
   display: () => ({ title: 'Anzeige', items: [
-    { check: 'Zeichenzähler', key: 'counter', sub: 'Oben rechts, z. B. 0 / 3.000' },
+    { check: 'Zeichenzähler', key: 'counter', sub: 'Oben rechts' },
     { check: 'Bedienelemente beim Tippen abblenden', key: 'autohide' },
     { check: 'Papierstruktur', key: 'texture', sub: 'Fasern und Einschlüsse im Papier' },
     { button: 'Vollbild', run: toggleFullscreen },
@@ -797,7 +844,8 @@ const PAGES = {
   help: () => ({ title: 'Hilfe', items: [
     { note: '<b>Schreiben:</b> Aufs Papier oder die Kapsel tippen öffnet die Tastatur. Mit einer Hardware-Tastatur einfach lostippen.' },
     { note: '<b>Nachtlicht:</b> Die Kapsel auf der Schiene gedrückt halten, bis der Ring sich schließt.' },
-    { note: '<b>Seiten:</b> Ist ein Blatt voll, spannt <kbd>↵</kbd> automatisch ein neues ein. Über „A4 1 / 1“ wechselst du die Seiten.' },
+    { note: '<b>Endlos schreiben:</b> Es gibt keine Zeichengrenze. Das Papier läuft wie eine Rolle weiter; die Anzeige „A4 1 / 1“ zählt nur die A4-Seiten mit und springt auf Wunsch zu einer Seite.' },
+    { note: '<b>Kein Ton?</b> Einmal aufs Papier tippen, Lautstärke am iPad hochdrehen und im Studio unter „Klang und Haptik“ den Probeanschlag drücken.' },
     { note: '<b>Box:</b> Alle Briefe. Links oben. Gelöschte landen in „Zuletzt gelöscht“.' },
     { note: '<b>Teilen:</b> Als Text, Bild (PNG), Textdatei oder über Drucken als PDF.' },
   ] }),
@@ -901,7 +949,7 @@ function importBackup() {
       if (!data || !Array.isArray(data.docs)) throw new Error('kein Backup');
       if (!confirm(`Backup mit ${data.docs.length} Briefen laden? Vorhandene Briefe bleiben erhalten.`)) return;
       const have = new Set(state.docs.map(d => d.id));
-      data.docs.forEach(d => { if (!have.has(d.id) && Array.isArray(d.pages)) state.docs.push(Object.assign(newDoc(), d)); });
+      data.docs.forEach(d => { if (!have.has(d.id) && Array.isArray(d.pages)) state.docs.push(Object.assign(newDoc(), d, { pages: [d.pages.join('\n\n')], page: 0 })); });
       save(true); renderStudio(); toast('Backup geladen');
     } catch (e) { toast('Datei ist kein gültiges Backup'); }
   };

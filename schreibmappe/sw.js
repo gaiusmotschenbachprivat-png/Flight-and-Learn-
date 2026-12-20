@@ -1,5 +1,5 @@
 // Offline-Cache für die Schreibmappe
-const CACHE = 'schreibmappe-v1';
+const CACHE = 'schreibmappe-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
   'fonts/special-elite.woff2', 'fonts/courier-prime-400.woff2', 'fonts/courier-prime-700.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });

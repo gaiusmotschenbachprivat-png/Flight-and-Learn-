@@ -73,6 +73,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   100% { transform: var(--j, none); }
 }
 
+#breaks { position: absolute; inset: 0; pointer-events: none; }
+.pbreak { position: absolute; left: 4%; right: 4%; height: 0; border-top: 1px dashed rgba(70,60,50,.28); }
+.pbreak span { position: absolute; right: 0; top: 4px; font: 9px var(--mono); letter-spacing: .25em; color: rgba(70,60,50,.45); }
 #placeholder, #hint { position: absolute; white-space: pre; pointer-events: none; font-family: var(--type); color: rgba(60,56,50,.5); line-height: 1; }
 #hint { font-size: 11px; opacity: .55; letter-spacing: .02em; }
 #placeholder[hidden], #hint[hidden] { display: none; }
@@ -291,9 +294,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 #print-sheet { display: none; }
 @media print {
-  @page { size: A4; margin: 0; }
+  @page { size: A4; margin: 25mm 22mm 20mm; }
   html, body { overflow: visible; position: static; background: #fff; }
   #app { display: none; }
   #print-sheet { display: block; font-family: var(--type); }
-  #print-sheet .pp { width: 210mm; height: 297mm; padding: 30mm 22mm 20mm; position: relative; page-break-after: always; white-space: pre-wrap; word-break: break-word; font-size: 12pt; line-height: 1.55; }
+  #print-sheet .pp { width: auto; padding: 0; position: relative; page-break-after: always; white-space: pre-wrap; word-break: break-word; font-size: 12pt; line-height: 1.55; }
 }
