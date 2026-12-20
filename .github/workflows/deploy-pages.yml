@@ -37,6 +37,8 @@ jobs:
       - run: npm run build
         working-directory: lingua
       - run: cp -r lingua/dist dist/lingua
+      # Schreibmappe (Schreibmaschinen-App, ohne Build-Schritt) unter /schreibmappe/
+      - run: cp -r schreibmappe dist/schreibmappe
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
