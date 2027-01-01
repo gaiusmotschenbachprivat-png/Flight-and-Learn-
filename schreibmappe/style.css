@@ -41,7 +41,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: transform var(--feed, 90ms) cubic-bezier(.25,.8,.3,1);
   box-shadow: 0 -2px 30px rgba(0,0,0,.35);
   overflow: hidden;
-  cursor: text;
+  cursor: text; touch-action: none;
 }
 #paper.flat { border-radius: 6px 6px 0 0; }
 .paper-tex { position: absolute; inset: 0; background-image: var(--tex); background-size: 520px; opacity: var(--tex-o, 1); pointer-events: none; }
@@ -68,6 +68,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transform: var(--j, none); text-shadow: 0 0 .5px currentColor;
 }
 .ln i.f { animation: strike 170ms ease-out; }
+.ln i.s { background: rgba(45,85,190,.2); border-radius: 1px; }
 @keyframes strike {
   0% { transform: var(--j, none) translateY(-.06em) scale(1.12); opacity: 1; filter: blur(.4px); text-shadow: 0 0 1.5px currentColor; }
   100% { transform: var(--j, none); }
@@ -264,6 +265,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .menu button:active { background: rgba(0,0,0,.06); }
 .menu button.on::before { content: '['; } .menu button.on::after { content: ']'; }
 .menu button.on { color: var(--x-blue); }
+.menu.bar { display: flex; min-width: 0; max-width: calc(100vw - 16px); padding: 0; border-radius: 9px; overflow: hidden; background: #24201b; color: #f1ece2; background-image: none; }
+.menu.bar button { width: auto; white-space: nowrap; padding: 11px 14px; font-size: 12px; letter-spacing: .06em; border-right: 1px solid rgba(255,255,255,.12); }
+.menu.bar button:last-child { border-right: 0; }
+.menu.bar button:active { background: rgba(255,255,255,.1); }
 .menu hr { border: 0; border-top: 1px solid rgba(0,0,0,.15); margin: 4px 14px; }
 .menu .mh { padding: 10px 18px 4px; font-size: 9px; letter-spacing: .3em; text-transform: uppercase; color: #5a554c; }
 
