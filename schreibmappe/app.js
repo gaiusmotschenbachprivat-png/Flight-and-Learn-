@@ -149,25 +149,42 @@ function silentWavURL() {
   for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
   return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
 }
+// iPad/iPhone: Ton als "Wiedergabe" einstufen, damit er auch im Stumm-Modus spielt – vor dem Anlegen des Audio-Kontexts
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+
 const Sound = {
-  ctx: null, out: null, noise: null, unlocked: false, keepAlive: null,
-  // Muss aus einer Berührung/Taste heraus aufgerufen werden (Safari-Regel)
+  ctx: null, out: null, noise: null, keepAlive: null, listeners: [],
+  // Nur aus einer echten Nutzeraktion (Fingertipp, Klick, Taste) aufrufen – Safari gibt Ton sonst nicht frei.
   unlock() {
-    this.init(); const c = this.ctx; if (!c) return;
+    if (!this.ctx) this.create();
+    const c = this.ctx; if (!c) return;
     try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
-    if (c.state !== 'running') c.resume().catch(() => {});
-    if (!this.unlocked) {
-      const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0);
-      if (!navigator.audioSession) {
-        try { const a = this.keepAlive = new Audio(silentWavURL()); a.loop = true; a.setAttribute('playsinline', ''); a.volume = 0.01; a.play().catch(() => {}); } catch (e) {}
-      }
-      this.unlocked = true;
-    } else if (this.keepAlive && this.keepAlive.paused) this.keepAlive.play().catch(() => {});
+    if (c.state !== 'running') {
+      // ältere iPads verlangen, dass in der Geste wirklich etwas abgespielt wird
+      try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) {}
+      c.resume().then(() => this.changed(), () => {});
+    }
+    if (!navigator.audioSession) {
+      // ältere Versionen: stille Audiodatei stellt die Sitzung auf Wiedergabe (spielt trotz Stummschalter)
+      try {
+        if (!this.keepAlive) { const a = this.keepAlive = new Audio(silentWavURL()); a.loop = true; a.setAttribute('playsinline', ''); a.volume = 0.01; }
+        if (this.keepAlive.paused) this.keepAlive.play().catch(() => {});
+      } catch (e) {}
+    }
   },
-  init() {
-    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
+  // nur fortsetzen, nie neu anlegen (kann außerhalb einer Geste aufgerufen werden)
+  init() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); },
+  status() {
+    if (!(window.AudioContext || window.webkitAudioContext)) return 'nicht verfügbar in diesem Browser';
+    if (!this.ctx) return 'wartet – einmal aufs Papier tippen';
+    return this.ctx.state === 'running' ? 'läuft' : 'angehalten – einmal aufs Papier tippen';
+  },
+  changed() { this.listeners.forEach(f => f()); },
+  create() {
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-    const ctx = this.ctx = new C({ latencyHint: 'interactive' });
+    let ctx; try { ctx = new C({ latencyHint: 'interactive' }); } catch (e) { ctx = new C(); }
+    this.ctx = ctx;
+    ctx.onstatechange = () => this.changed();
     this.out = ctx.createGain(); this.out.connect(ctx.destination);
     // etwas Raum: kurzer Hall über Faltung mit abklingendem Rauschen
     const conv = ctx.createConvolver(), len = ctx.sampleRate * .35, ir = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -209,6 +226,14 @@ const Sound = {
     if (!this.ready()) return; const t = this.ctx.currentTime + .002, v = this.v;
     this.burst(t, .03, 1700, 1.2, .5 * v); this.thump(t, 120, .05, .45 * v); this.burst(t + .02, .015, 4200, 3, .2 * v);
   },
+  knob() {   // Walze rastet eine Zeile weiter (Pfeiltasten)
+    if (!this.ready()) return; const t = this.ctx.currentTime + .002, v = this.v;
+    this.burst(t, .016, 3100, 3, .32 * v); this.thump(t, 180, .03, .25 * v);
+  },
+  paste(n) {  // Einfügen: schnelle Folge von Anschlägen
+    const k = Math.min(8, n);
+    for (let i = 0; i < k; i++) setTimeout(() => this.key(), i * 38);
+  },
   blocked() {
     if (!this.ready()) return; const t = this.ctx.currentTime + .002, v = this.v;
     this.thump(t, 70, .12, .7 * v); this.burst(t, .04, 500, .8, .3 * v);
@@ -245,7 +270,7 @@ const Sound = {
   },
 };
 // Jede Berührung und jeder Tastendruck gibt den Ton frei (Safari verlangt eine Nutzeraktion)
-['touchend', 'click', 'keydown', 'pointerup'].forEach(ev => document.addEventListener(ev, () => Sound.unlock(), { capture: true, passive: true }));
+['touchend', 'click', 'keydown', 'mousedown'].forEach(ev => document.addEventListener(ev, () => Sound.unlock(), { capture: true, passive: true }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Sound.ctx && Sound.ctx.state !== 'running') Sound.ctx.resume().catch(() => {}); });
 
 function haptic(kind = 1) {
@@ -309,20 +334,23 @@ const esc = ch => ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp
 
 let layout = [], lastLen = 0, freshIdx = -1, prevCaret = { line: 0, col: 0 }, bellRung = -1;
 
+// Schreibstelle = bewegtes Ende der Auswahl
+let holdPaper = false, curPy = null;
+function caretIndex() { return input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd; }
 const lineCache = new Map();
 let renderedGeo = '', paperLen = 0;
 const breaksEl = document.createElement('div'); breaksEl.id = 'breaks'; paper.insertBefore(breaksEl, linesEl);
 
-function rowHTML(text, L, rib, fresh) {
+function rowHTML(text, L, rib, fresh, sa, sb) {
   let row = '';
   for (let i = L.start; i < L.end; i++) {
-    const ch = text[i];
-    if (ch === ' ') { row += '<i> </i>'; continue; }
+    const ch = text[i], sel = i >= sa && i < sb;
+    if (ch === ' ') { row += sel ? '<i class="s"> </i>' : '<i> </i>'; continue; }
     const h = hash(i, ch.charCodeAt(0)), j = rib.jitter;
     const dy = (((h & 255) / 255) - .5) * .9 * j, dx = ((((h >>> 8) & 255) / 255) - .5) * .5 * j;
     const rot = ((((h >>> 16) & 255) / 255) - .5) * 2.2 * j;
     const op = 1 - (((h >>> 24) & 255) / 255) * rib.fade;
-    row += `<i${i === fresh ? ' class="f"' : ''} style="--j:translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px) rotate(${rot.toFixed(2)}deg);opacity:${op.toFixed(2)}">${esc(ch)}</i>`;
+    row += `<i${i === fresh ? ' class="f"' : sel ? ' class="s"' : ''} style="--j:translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px) rotate(${rot.toFixed(2)}deg);opacity:${op.toFixed(2)}">${esc(ch)}</i>`;
   }
   return row;
 }
@@ -333,12 +361,14 @@ function renderText() {
   const geo = `${G.cw}|${G.lineH}|${G.mL}|${G.topM}|${d.ribbon}|${G.cols}`;
   if (geo !== renderedGeo) { linesEl.textContent = ''; lineCache.clear(); renderedGeo = geo; }
   // Nur die Zeilen rund um die Schreibstelle zeichnen – so bleibt auch ein sehr langer Text flüssig
-  const cl = posOf(layout, input.selectionEnd ?? text.length).line;
+  const cl = posOf(layout, caretIndex()).line;
+  const sa = input.selectionStart, sb = input.selectionEnd;
   const above = Math.ceil(G.vh / G.lineH) + 4, from = Math.max(0, cl - above), to = Math.min(layout.length - 1, cl + Math.ceil((G.vh - G.base) / G.lineH) + 4);
   for (const [li, e] of lineCache) if (li < from || li > to) { e.el.remove(); lineCache.delete(li); }
   for (let li = from; li <= to; li++) {
     const L = layout[li], fresh = freshIdx >= L.start && freshIdx < L.end ? freshIdx : -1;
-    const key = `${L.start}|${fresh}|${text.slice(L.start, L.end)}`;
+    const selPart = sb > sa && sa < L.end && sb > L.start ? `${Math.max(sa, L.start)}-${Math.min(sb, L.end)}` : '';
+    const key = `${L.start}|${fresh}|${selPart}|${text.slice(L.start, L.end)}`;
     let e = lineCache.get(li);
     if (e && e.key === key) continue;
     if (!e) {
@@ -346,7 +376,7 @@ function renderText() {
       e.el.style.top = `${(G.topM + li * G.lineH - G.fs * .82).toFixed(1)}px`; e.el.style.left = `${G.mL.toFixed(1)}px`;
       linesEl.appendChild(e.el); lineCache.set(li, e);
     }
-    e.key = key; e.el.innerHTML = rowHTML(text, L, rib, fresh);
+    e.key = key; e.el.innerHTML = rowHTML(text, L, rib, fresh, sa, sb);
   }
   // Papier wächst seitenweise mit (Endlosrolle), Seitenwechsel als feine Perforation
   const pages = Math.max(1, Math.ceil(layout.length / G.lines));
@@ -363,7 +393,7 @@ function renderText() {
 }
 
 function pageInfo(cl) {
-  if (cl === undefined) cl = posOf(layout, input.selectionEnd ?? input.value.length).line;
+  if (cl === undefined) cl = posOf(layout, caretIndex()).line;
   return { page: Math.floor(cl / G.lines) + 1, pages: Math.max(1, Math.ceil(layout.length / G.lines)) };
 }
 function updateCounter(cl) {
@@ -376,11 +406,13 @@ function updateCounter(cl) {
 
 /* ------------------------------------------------------------------ Platzierung */
 function place(opts = {}) {
-  const caret = posOf(layout, input.selectionEnd ?? input.value.length);
+  const caret = posOf(layout, caretIndex());
   const lineChanged = caret.line !== prevCaret.line;
   const colJump = Math.abs(caret.col - prevCaret.col);
   // Papier: aktuelle Zeile steht immer an der Anschlagstelle
-  const py = G.base - G.topM - caret.line * G.lineH;
+  // Beim Markieren mit dem Finger bleibt das Papier stehen, sonst steht die Schreibzeile an der Anschlagstelle
+  const py = holdPaper && curPy !== null ? curPy : G.base - G.topM - caret.line * G.lineH;
+  curPy = py;
   paper.style.setProperty('--feed', opts.instant ? '0ms' : lineChanged ? '260ms' : '90ms');
   paper.style.transform = `translate3d(${G.left}px, ${py.toFixed(1)}px, 0)`;
   // Wagen
@@ -521,8 +553,8 @@ const Motion = {
 };
 
 /* ------------------------------------------------------------------ Eingabe */
-let lastValue = '', lastSel = 0, typingTimer = 0;
-function sync() { lastValue = input.value; lastSel = input.selectionEnd; }
+let lastValue = '', lastSel = 0, lastSelStart = 0, typingTimer = 0;
+function sync() { lastValue = input.value; lastSel = input.selectionEnd; lastSelStart = input.selectionStart; }
 
 function loadPage() {
   const d = doc();
@@ -536,11 +568,11 @@ function loadPage() {
 }
 
 input.addEventListener('beforeinput', e => {
-  Sound.init();
   if (S().del === 'gesperrt' && e.inputType.startsWith('delete')) { e.preventDefault(); Sound.blocked(); haptic(.6); toast('Löschen ist gesperrt – wie auf der echten Maschine'); }
 });
 
 input.addEventListener('input', () => {
+  holdPaper = false;
   const v = input.value, old = lastValue, pageBefore = Math.floor(prevCaret.line / G.lines);
   const diff = v.length - old.length;
   const sel = input.selectionEnd;
@@ -551,7 +583,7 @@ input.addEventListener('input', () => {
     else {
       freshIdx = sel - 1; renderText();
       const r = place({ typed: true });
-      if (r.lineChanged) Sound.ret(1); else if (last === ' ') Sound.space(); else Sound.key();
+      if (diff > 1) Sound.paste(diff); else if (r.lineChanged) Sound.ret(1); else if (last === ' ') Sound.space(); else Sound.key();
       haptic(last === ' ' ? .7 : 1);
       if (r.lineChanged) Motion.ret(G.cols); else if (last === ' ') Motion.space(); else Motion.strike(last);
     }
@@ -565,8 +597,38 @@ input.addEventListener('input', () => {
   app.classList.add('typing'); clearTimeout(typingTimer); typingTimer = setTimeout(() => app.classList.remove('typing'), 2200);
 });
 
+let goalCol = null;   // Spalte merken, wenn man mit ↑/↓ durch kürzere Zeilen geht
+function moveCaretTo(ni, extend) {
+  const cur = caretIndex();
+  if (extend) {
+    const anchor = input.selectionStart === input.selectionEnd ? cur : (input.selectionDirection === 'backward' ? input.selectionEnd : input.selectionStart);
+    input.setSelectionRange(Math.min(anchor, ni), Math.max(anchor, ni), ni < anchor ? 'backward' : 'forward');
+  } else input.setSelectionRange(ni, ni);
+  updateSelection();
+}
+function updateSelection() {
+  if (input.selectionStart === input.selectionEnd && !touch) holdPaper = false;
+  const before = prevCaret.line;
+  lastSel = input.selectionEnd; lastSelStart = input.selectionStart;
+  freshIdx = -1; renderText(); place();
+  if (prevCaret.line !== before) Sound.knob();
+}
 input.addEventListener('keydown', e => {
-  Sound.init();
+  const vertical = { ArrowUp: -1, ArrowDown: 1, PageUp: -G.lines, PageDown: G.lines }[e.key];
+  if (vertical && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    const pos = posOf(layout, caretIndex());
+    if (goalCol === null) goalCol = pos.col;
+    const tl = pos.line + vertical;
+    let ni;
+    if (tl < 0) ni = 0;
+    else if (tl >= layout.length) ni = input.value.length;
+    else { const L = layout[tl]; ni = Math.min(L.start + goalCol, L.end); }
+    holdPaper = false;
+    moveCaretTo(ni, e.shiftKey);
+    return;
+  }
+  if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) goalCol = null;
   if (e.key === 'Tab') {   // Tabulator: zur nächsten 5er-Stopp
     e.preventDefault();
     const n = 5 - (prevCaret.col % 5);
@@ -575,7 +637,9 @@ input.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') input.blur();
 });
-const onSel = () => { if (document.activeElement === input && input.selectionEnd !== lastSel && input.value === lastValue) { place(); lastSel = input.selectionEnd; } };
+const onSel = () => {
+  if (document.activeElement === input && input.value === lastValue && (input.selectionEnd !== lastSel || input.selectionStart !== lastSelStart)) updateSelection();
+};
 document.addEventListener('selectionchange', onSel);
 input.addEventListener('keyup', onSel);
 input.addEventListener('focus', () => app.classList.remove('blur-input'));
@@ -583,12 +647,109 @@ input.addEventListener('blur', () => app.classList.add('blur-input'));
 app.classList.add('blur-input');
 
 function focusInput() {
-  Sound.init();
   if (isPanelOpen()) return;
   input.focus({ preventScroll: true });
 }
-paper.addEventListener('click', focusInput);
 $('#well').addEventListener('click', focusInput);
+
+// Stelle auf dem Papier → Position im Text
+function indexAt(cx, cy) {
+  const r = paper.getBoundingClientRect();
+  const x = cx - r.left, y = cy - r.top;
+  const li = Math.max(0, Math.min(layout.length - 1, Math.floor((y - G.topM + G.lineH * .78) / G.lineH)));
+  const L = layout[li], col = Math.max(0, Math.round((x - G.mL) / G.cw));
+  return Math.min(L.start + col, L.end);
+}
+function wordAt(i) {
+  const t = input.value, isW = c => c && !/\s/.test(c);
+  let a = i, b = i;
+  if (!isW(t[a]) && isW(t[a - 1])) a = b = i - 1;
+  while (a > 0 && isW(t[a - 1])) a--;
+  while (b < t.length && isW(t[b])) b++;
+  return [a, Math.max(a, b)];
+}
+let touch = null, pendingSel = null;
+paper.addEventListener('pointerdown', e => {
+  if (e.button > 0 || isPanelOpen()) return;
+  closeMenu();
+  const idx = indexAt(e.clientX, e.clientY);
+  touch = { x: e.clientX, y: e.clientY, idx, drag: false, long: false };
+  try { paper.setPointerCapture(e.pointerId); } catch (_) {}
+  touch.timer = setTimeout(() => {   // lange drücken: Wort markieren + Bearbeiten-Menü
+    if (!touch || touch.drag) return;
+    touch.long = true; holdPaper = true;
+    const [a, b] = wordAt(touch.idx);
+    input.setSelectionRange(a, b, 'forward'); updateSelection(); haptic(1.2);
+    showEditMenu(touch.x, touch.y);
+  }, 520);
+});
+paper.addEventListener('pointermove', e => {
+  if (!touch || touch.long) return;
+  if (!touch.drag && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 9) return;
+  touch.drag = true; holdPaper = true; clearTimeout(touch.timer);
+  const ni = indexAt(e.clientX, e.clientY), a = touch.idx;
+  input.setSelectionRange(Math.min(a, ni), Math.max(a, ni), ni < a ? 'backward' : 'forward');
+  updateSelection();
+});
+paper.addEventListener('pointerup', e => {
+  if (!touch) return;
+  clearTimeout(touch.timer);
+  const t = touch; touch = null;
+  if (t.long) return;
+  if (t.drag) { pendingSel = [input.selectionStart, input.selectionEnd, input.selectionDirection]; if (input.selectionEnd > input.selectionStart) showEditMenu(e.clientX, e.clientY); }
+  else { pendingSel = [t.idx, t.idx, 'none']; holdPaper = false; }
+  // Schreibstelle sofort zeigen, Tastatur im touchend/click (iPad verlangt dafür eine echte Geste)
+  input.setSelectionRange(...pendingSel); updateSelection();
+});
+paper.addEventListener('pointercancel', () => { if (touch) clearTimeout(touch.timer); touch = null; });
+const applyPending = () => {
+  if (!pendingSel || isPanelOpen()) return;
+  const ps = pendingSel; pendingSel = null;
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(...ps); updateSelection();
+};
+paper.addEventListener('touchend', applyPending);
+paper.addEventListener('click', applyPending);
+
+/* ------------------------------------------------------------------ Kopieren / Einfügen */
+function selectedText() { return input.value.slice(input.selectionStart, input.selectionEnd); }
+async function copySel(cut) {
+  const txt = selectedText(); if (!txt) { toast('Nichts markiert'); return; }
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
+    try { input.focus({ preventScroll: true }); ok = document.execCommand('copy'); } catch (_) {}
+  }
+  if (!ok) { toast('Kopieren nicht möglich'); return; }
+  if (cut) {
+    if (S().del === 'gesperrt') { toast('Kopiert – Löschen ist gesperrt'); return; }
+    const a = input.selectionStart;
+    input.setRangeText('', a, input.selectionEnd, 'end'); input.dispatchEvent(new Event('input'));
+    toast('Ausgeschnitten');
+  } else toast('Kopiert');
+  input.focus({ preventScroll: true });
+}
+async function pasteClip() {
+  let txt = null;
+  try { txt = await navigator.clipboard.readText(); } catch (e) {}
+  if (txt === null) { toast('Einfügen: ⌘V oder Einfügen in der Tastaturleiste'); input.focus({ preventScroll: true }); return; }
+  if (!txt) { toast('Zwischenablage ist leer'); return; }
+  txt = txt.replace(/\r\n?/g, '\n');
+  input.focus({ preventScroll: true });
+  input.setRangeText(txt, input.selectionStart, input.selectionEnd, 'end');
+  input.dispatchEvent(new Event('input'));
+}
+function selectAll() { input.focus({ preventScroll: true }); input.setSelectionRange(0, input.value.length, 'forward'); updateSelection(); }
+function showEditMenu(x, y) {
+  const has = input.selectionEnd > input.selectionStart;
+  const items = [];
+  if (has) items.push({ label: 'Kopieren', run: () => copySel(false) });
+  if (has && S().del !== 'gesperrt') items.push({ label: 'Ausschneiden', run: () => copySel(true) });
+  items.push({ label: 'Einfügen', run: pasteClip });
+  items.push({ label: 'Alles auswählen', run: selectAll });
+  if (has) items.push({ label: 'Auswahl aufheben', run: () => { const c = caretIndex(); input.focus({ preventScroll: true }); input.setSelectionRange(c, c); updateSelection(); } });
+  // als schmale Leiste über der Markierung, wie das Bearbeiten-Menü des iPad
+  openMenu({ getBoundingClientRect: () => ({ left: x, right: x, top: y - G.fs * 1.4, bottom: y + G.fs * .6 }) }, items, 'bar');
+}
 document.addEventListener('keydown', e => {
   if (document.activeElement === input || isPanelOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') focusInput();
@@ -597,7 +758,7 @@ document.addEventListener('keydown', e => {
 /* ------------------------------------------------------------------ Kapsel: Tippen & Halten */
 let pressTimer = 0, longDone = false, pressStart = null;
 capsule.addEventListener('pointerdown', e => {
-  Sound.init(); longDone = false; pressStart = { x: e.clientX, y: e.clientY };
+  longDone = false; pressStart = { x: e.clientX, y: e.clientY };
   try { capsule.setPointerCapture(e.pointerId); } catch (_) {}
   if (!S().longPress) return;
   capsule.classList.add('pressing');
@@ -611,6 +772,7 @@ const endPress = e => {
   if (e.type === 'pointerup' && !longDone) focusInput();
 };
 capsule.addEventListener('pointerup', endPress);
+capsule.addEventListener('click', () => { if (!longDone) focusInput(); });
 capsule.addEventListener('pointercancel', endPress);
 capsule.addEventListener('pointermove', e => { if (pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 12) { clearTimeout(pressTimer); capsule.classList.remove('pressing'); } });
 capsule.addEventListener('contextmenu', e => e.preventDefault());
@@ -651,12 +813,15 @@ function openMenu(anchor, items, align = 'left') {
     const b = document.createElement('button'); b.textContent = it.label; if (it.on) b.className = 'on';
     b.onclick = () => { closeMenu(); it.run(); }; menuEl.appendChild(b);
   });
+  menuEl.classList.toggle('bar', align === 'bar');
   menuEl.hidden = false; scrim.hidden = false;
   const r = anchor.getBoundingClientRect(), mw = menuEl.offsetWidth, mh = menuEl.offsetHeight;
-  let x = align === 'right' ? r.right - mw : r.left, y = r.bottom + 8;
-  if (y + mh > G.vh - 10) y = r.top - mh - 8;
+  let x = align === 'right' ? r.right - mw : align === 'bar' ? r.left - mw / 2 : r.left, y = r.bottom + 8;
+  if (align === 'bar') { y = r.top - mh - 8; if (y < 8) y = r.bottom + 8; }
+  else if (y + mh > G.vh - 10) y = r.top - mh - 8;
   menuEl.style.left = `${Math.max(8, Math.min(x, G.vw - mw - 8))}px`; menuEl.style.top = `${Math.max(8, y)}px`;
 }
+menuEl.addEventListener('mousedown', e => e.preventDefault());
 function closeMenu() { menuEl.hidden = true; if (!isPanelOpen()) scrim.hidden = true; }
 scrim.addEventListener('click', () => { closeMenu(); closePanels(); });
 
@@ -679,6 +844,8 @@ $('#btn-more').onclick = e => {
     '-',
     { label: st.night ? 'Nachtlicht ausschalten' : 'Nachtlicht einschalten', run: () => toggleNight() },
     { label: 'Tastatur zeigen', run: focusInput },
+    { label: 'Einfügen', run: pasteClip },
+    { label: 'Alles auswählen', run: selectAll },
     { label: document.fullscreenElement ? 'Vollbild beenden' : 'Vollbild', run: toggleFullscreen },
     '-',
     { label: 'Brief leeren', run: () => {
@@ -841,10 +1008,12 @@ const PAGES = {
     { note: '<kbd>Tab</kbd> springt zum nächsten Tabulator (alle 5 Anschläge). Kurz vor dem Zeilenende klingelt die Glocke, die dritte Lampe an der Kapsel leuchtet rot.' },
   ] }),
   sound: () => ({ title: 'Klang und Haptik', items: [
+    { note: `<b>Tonausgabe:</b> <span id="snd-status">${Sound.status()}</span>` },
     { sec: 'Anschlag' }, ...choiceList('sound', SOUNDS),
     { slider: 'Lautstärke', key: 'volume', min: 0, max: 1, step: .05, fmt: v => `${Math.round(v * 100)} %` },
     { sec: 'Glocke am Zeilenende' }, ...choiceList('bell', BELLS),
     { sec: 'Haptik', sub: 'Vibration – nur auf Geräten, die sie unterstützen' }, ...choiceList('haptics', HAPTICS),
+    { note: 'Kein Ton auf dem iPad? Lautstärketaste drücken (Medienlautstärke), Stumm-Modus im Kontrollzentrum ausschalten, Bluetooth-Kopfhörer prüfen, dann „Probeanschlag“.' },
     { button: 'Probeanschlag', run: () => { Sound.unlock(); Sound.key(); setTimeout(() => Sound.key(), 140); setTimeout(() => Sound.space(), 280); setTimeout(() => Sound.key(), 400); setTimeout(() => Sound.bell(), 600); setTimeout(() => Sound.ret(1), 1100); haptic(); } },
   ] }),
   night: () => ({ title: 'Nachtlicht', items: [
@@ -894,6 +1063,8 @@ const PAGES = {
     { note: '<b>Nachtlicht:</b> Die Kapsel auf der Schiene gedrückt halten, bis der Ring sich schließt.' },
     { note: '<b>Endlos schreiben:</b> Es gibt keine Zeichengrenze. Das Papier läuft wie eine Rolle weiter; die Anzeige „A4 1 / 1“ zählt nur die A4-Seiten mit und springt auf Wunsch zu einer Seite.' },
     { note: '<b>Kein Ton?</b> Einmal aufs Papier tippen, Lautstärke am iPad hochdrehen und im Studio unter „Klang und Haptik“ den Probeanschlag drücken.' },
+    { note: '<b>Zeilen wechseln:</b> <kbd>↑</kbd> <kbd>↓</kbd> gehen eine Zeile hoch oder runter, <kbd>⇞</kbd> <kbd>⇟</kbd> eine Seite. Oder einfach auf eine Stelle im Papier tippen.' },
+    { note: '<b>Kopieren & Einfügen:</b> <kbd>⌘C</kbd> <kbd>⌘X</kbd> <kbd>⌘V</kbd> <kbd>⌘A</kbd>. Auf dem Papier ziehen markiert Text, lange drücken markiert ein Wort und öffnet Kopieren / Ausschneiden / Einfügen.' },
     { note: '<b>Box:</b> Alle Briefe. Links oben. Gelöschte landen in „Zuletzt gelöscht“.' },
     { note: '<b>Teilen:</b> Als Text, Bild (PNG), Textdatei oder über Drucken als PDF.' },
   ] }),
@@ -936,7 +1107,7 @@ function renderItems(body, items) {
       w.innerHTML = `<label><span>${it.slider}</span><span class="v">${it.fmt(S()[it.key])}</span></label><input type="range" min="${it.min}" max="${it.max}" step="${it.step}" value="${S()[it.key]}">`;
       const inp = w.querySelector('input');
       inp.oninput = () => { S()[it.key] = +inp.value; w.querySelector('.v').textContent = it.fmt(+inp.value); save(); applyGeometry(); };
-      inp.onchange = () => { if (it.key === 'volume') { Sound.init(); Sound.key(); } };
+      inp.onchange = () => { if (it.key === 'volume') Sound.key(); };
       body.appendChild(w);
     }
     else if (it.button) body.appendChild(rowEl({ title: it.button, onClick: it.run, chevron: true, cls: it.danger ? 'danger' : '' }));
@@ -1003,6 +1174,8 @@ function importBackup() {
   };
   f.click();
 }
+
+Sound.listeners.push(() => { const el = document.getElementById('snd-status'); if (el) el.textContent = Sound.status(); });
 
 /* ------------------------------------------------------------------ Toast */
 let toastTimer = 0;
