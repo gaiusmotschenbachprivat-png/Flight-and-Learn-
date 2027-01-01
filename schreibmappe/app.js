@@ -280,6 +280,15 @@ function haptic(kind = 1) {
 
 /* ------------------------------------------------------------------ Geometrie */
 let G = {};
+// Laufweite der Courier Prime (monospace) → Schriftgröße, bei der ein Zeichen genau eine Typenbreite hat
+let ADV = 0;
+function courierAdvance() {
+  if (ADV) return ADV;
+  const c = document.createElement('canvas').getContext('2d'); c.font = '100px "Courier Prime", "Courier New", monospace';
+  const a = c.measureText('MMMMMMMMMM').width / 1000;
+  if (document.fonts && document.fonts.check && document.fonts.check('16px "Courier Prime"')) ADV = a;
+  return a || .6;
+}
 function computeGeometry() {
   const vv = window.visualViewport;
   const vw = window.innerWidth, ih = window.innerHeight, vh = vv ? vv.height : ih;
@@ -302,21 +311,94 @@ function computeGeometry() {
   if (ih > vw * 1.15) railY = Math.min(railY, vh * .66);
   if (railY < vh * .45) railY = vh - 60 * s;
   const base = railY - 70 * s;
-  G = { vw, vh, W, H, s, cw, fs, lineH, mL, cols, topM, lines, railY, base, left: Math.round((vw - W) / 2), offY: vv ? vv.offsetTop : 0 };
+  const taFs = cw / courierAdvance();
+  G = { vw, vh, W, H, s, cw, fs, taFs, lineH, mL, cols, topM, lines, railY, base, left: Math.round((vw - W) / 2), offY: vv ? vv.offsetTop : 0 };
 }
 
 /* ------------------------------------------------------------------ Textlayout */
+// Der Zeilenumbruch wird vom Browser selbst ermittelt – an einem unsichtbaren Zwilling des Textfelds.
+// So stimmen die getippten Zeilen auf dem Papier exakt mit dem echten Textfeld überein (Tippen, Markieren, Pfeiltasten).
+const mirror = document.createElement('div'); mirror.id = 'mirror'; document.body.appendChild(mirror);
+const paraCache = new Map(); let mirrorKey = '';
+function setMirror(key, css) { if (key === mirrorKey) return; mirrorKey = key; paraCache.clear(); verified.clear(); lastVer = null; Object.assign(mirror.style, css); }
+// Umbruchstellen ab einem Zeilenanfang messen (der Umbruch hängt nur vom folgenden Text ab)
+function measureFrom(p, from) {
+  const part = p.slice(from);
+  mirror.textContent = part;
+  const node = mirror.firstChild, r = document.createRange(), res = [];
+  if (!node) return res;
+  let prevTop = null;
+  for (let i = 0; i < part.length; i++) {
+    const code = part.charCodeAt(i); if (code >= 0xDC00 && code <= 0xDFFF) continue;
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    const rect = r.getClientRects()[0]; if (!rect) continue;
+    if (prevTop !== null && rect.top > prevTop + G.lineH * .5) res.push(from + i);
+    prevTop = rect.top;
+  }
+  return res;
+}
+// Schnelle Nachbildung des Browser-Umbruchs (pre-wrap, break-word): Umbruch nach Leerzeichen-Folgen
+// und nach Bindestrichen/Gedankenstrichen, sonst hart nach `cols` Zeichen.
+function emulateBreaks(p, cols) {
+  const res = []; let s = 0; const n = p.length;
+  const canBreakAfter = i => { const c = p[i], d = p[i + 1]; return (c === ' ' && d !== ' ') || ((c === '-' || c === '–' || c === '—' || c === '/') && d !== undefined && d !== ' ' && !/[0-9]/.test(d) && i > s && p[i - 1] !== ' '); };
+  while (n - s > cols) {
+    // längste Zeile: Inhalt bis s+cols, danach dürfen Leerzeichen "hängen"
+    let b = -1;
+    for (let i = Math.min(n - 1, s + cols); i >= s; i--) {
+      if (p[i] === ' ') { let j = i; while (j < n && p[j] === ' ') j++; if (j >= n) return res; b = j; break; }
+      if (i < s + cols && canBreakAfter(i)) { b = i + 1; break; }
+    }
+    if (b <= s) b = s + cols;
+    res.push(b); s = b;
+  }
+  return res;
+}
+let verifyQueue = new Set(), verifyTimer = 0;
+function scheduleVerify(p) {
+  verifyQueue.add(p);
+  if (verifyTimer) return;
+  // nach dem Zeichnen messen: dann ist das Layout frisch und die Messung kostet kaum etwas
+  verifyTimer = requestAnimationFrame(() => setTimeout(() => {
+    verifyTimer = 0; let changed = false;
+    for (const q of verifyQueue) {
+      const em = paraCache.get(q); if (!em) continue;
+      // nur ab der Stelle messen, an der sich der Absatz vom zuletzt geprüften unterscheidet
+      let from = 0, keep = [];
+      if (lastVer) {
+        const n = Math.min(q.length, lastVer.p.length); let k = 0;
+        while (k < n && q.charCodeAt(k) === lastVer.p.charCodeAt(k)) k++;
+        let j = 0; while (j < lastVer.br.length && lastVer.br[j] <= k) j++;
+        keep = lastVer.br.slice(0, Math.max(0, j - 2)); from = keep.length ? keep[keep.length - 1] : 0;
+      }
+      const real = keep.concat(measureFrom(q, from));
+      lastVer = { p: q, br: real };
+      if (real.length !== em.length || real.some((v, i) => v !== em[i])) { paraCache.set(q, real); changed = true; }
+      verified.add(q);
+    }
+    verifyQueue.clear();
+    if (changed) { renderText(); place({ instant: true }); }
+  }, 0));
+}
+const verified = new Set(); let lastVer = null;
+function breaksOf(p, cols) {
+  if (p.length <= cols) return [];
+  let res = paraCache.get(p);
+  if (res) return res;
+  res = emulateBreaks(p, cols);
+  if (paraCache.size > 4000) { paraCache.clear(); verified.clear(); }
+  paraCache.set(p, res);
+  scheduleVerify(p);
+  return res;
+}
 function wrap(text, cols) {
   const out = []; let ls = 0; const n = text.length;
   while (true) {
     let nl = text.indexOf('\n', ls); if (nl === -1) nl = n;
-    let s = ls;
-    while (nl - s > cols) {
-      const br = text.lastIndexOf(' ', s + cols);
-      if (br > s && br < nl) { out.push({ start: s, end: br }); s = br + 1; }
-      else { out.push({ start: s, end: s + cols }); s += cols; }
-    }
-    out.push({ start: s, end: nl });
+    const p = text.slice(ls, nl), br = breaksOf(p, cols);
+    let s = 0;
+    for (const b of br) { out.push({ start: ls + s, end: ls + b }); s = b; }
+    out.push({ start: ls + s, end: nl });
     if (nl >= n) break;
     ls = nl + 1;
   }
@@ -335,7 +417,7 @@ const esc = ch => ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp
 let layout = [], lastLen = 0, freshIdx = -1, prevCaret = { line: 0, col: 0 }, bellRung = -1;
 
 // Schreibstelle = bewegtes Ende der Auswahl
-let holdPaper = false, curPy = null;
+let holdPaper = false, curPy = null, touching = false, selByPointer = false;
 function caretIndex() { return input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd; }
 const lineCache = new Map();
 let renderedGeo = '', paperLen = 0;
@@ -367,8 +449,7 @@ function renderText() {
   for (const [li, e] of lineCache) if (li < from || li > to) { e.el.remove(); lineCache.delete(li); }
   for (let li = from; li <= to; li++) {
     const L = layout[li], fresh = freshIdx >= L.start && freshIdx < L.end ? freshIdx : -1;
-    const selPart = sb > sa && sa < L.end && sb > L.start ? `${Math.max(sa, L.start)}-${Math.min(sb, L.end)}` : '';
-    const key = `${L.start}|${fresh}|${selPart}|${text.slice(L.start, L.end)}`;
+    const key = `${L.start}|${fresh}|${text.slice(L.start, L.end)}`;
     let e = lineCache.get(li);
     if (e && e.key === key) continue;
     if (!e) {
@@ -376,7 +457,7 @@ function renderText() {
       e.el.style.top = `${(G.topM + li * G.lineH - G.fs * .82).toFixed(1)}px`; e.el.style.left = `${G.mL.toFixed(1)}px`;
       linesEl.appendChild(e.el); lineCache.set(li, e);
     }
-    e.key = key; e.el.innerHTML = rowHTML(text, L, rib, fresh, sa, sb);
+    e.key = key; e.el.innerHTML = rowHTML(text, L, rib, fresh, -1, -1);
   }
   // Papier wächst seitenweise mit (Endlosrolle), Seitenwechsel als feine Perforation
   const pages = Math.max(1, Math.ceil(layout.length / G.lines));
@@ -387,6 +468,7 @@ function renderText() {
     for (let k = 1; k < pages; k++) b += `<div class="pbreak" style="top:${(G.topM + (k * G.lines - .62) * G.lineH).toFixed(1)}px"><span>A4 · ${k + 1}</span></div>`;
     breaksEl.innerHTML = b;
   }
+  input.style.height = `${((layout.length + 2) * G.lineH).toFixed(0)}px`;
   const empty = text.length === 0;
   placeholder.hidden = !empty; hint.hidden = !empty;
   updateCounter(cl);
@@ -411,7 +493,8 @@ function place(opts = {}) {
   const colJump = Math.abs(caret.col - prevCaret.col);
   // Papier: aktuelle Zeile steht immer an der Anschlagstelle
   // Beim Markieren mit dem Finger bleibt das Papier stehen, sonst steht die Schreibzeile an der Anschlagstelle
-  const py = holdPaper && curPy !== null ? curPy : G.base - G.topM - caret.line * G.lineH;
+  const hold = (touching || (selByPointer && input.selectionStart !== input.selectionEnd)) && curPy !== null;
+  const py = hold ? curPy : G.base - G.topM - caret.line * G.lineH;
   curPy = py;
   paper.style.setProperty('--feed', opts.instant ? '0ms' : lineChanged ? '260ms' : '90ms');
   paper.style.transform = `translate3d(${G.left}px, ${py.toFixed(1)}px, 0)`;
@@ -437,8 +520,6 @@ function place(opts = {}) {
   if (opts.typed && caret.col === G.cols - 7 && bellRung !== caret.line) { bellRung = caret.line; Sound.bell(); }
   if (caret.col < G.cols - 8 && bellRung === caret.line) bellRung = -1;
   prevCaret = caret;
-  // verstecktes Eingabefeld folgt dem Cursor (verhindert Springen der Ansicht auf iOS)
-  input.style.transform = `translate(${Math.min(cx, G.vw - 10).toFixed(0)}px, ${Math.max(0, G.base - 18).toFixed(0)}px)`;
   return { lineChanged, colJump };
 }
 
@@ -463,6 +544,10 @@ function applyGeometry() {
   paper.style.borderRadius = st.curved ? `${(G.W * .14).toFixed(0)}px ${(G.W * .14).toFixed(0)}px 0 0 / ${(G.W * .4).toFixed(0)}px ${(G.W * .4).toFixed(0)}px 0 0` : '6px 6px 0 0';
   linesEl.style.fontSize = `${G.fs.toFixed(2)}px`;
   linesEl.style.setProperty('--cw', `${G.cw.toFixed(3)}px`);
+  // echtes Textfeld deckungsgleich über den Typen (durchsichtig)
+  const taCss = { fontSize: `${G.taFs.toFixed(3)}px`, lineHeight: `${G.lineH.toFixed(3)}px`, width: `${(G.cols * G.cw + .5).toFixed(2)}px` };
+  Object.assign(input.style, taCss, { left: `${G.mL.toFixed(2)}px`, top: `${(G.topM - G.fs * .25 - G.lineH / 2).toFixed(2)}px` });
+  setMirror(`${taCss.fontSize}|${taCss.lineHeight}|${taCss.width}`, taCss);
   placeholder.style.cssText = `left:${G.mL}px;top:${G.topM - G.fs * .82}px;font-size:${G.fs}px;letter-spacing:${(G.cw - G.fs * .6).toFixed(2)}px`;
   hint.style.cssText = `right:${(48 * G.s).toFixed(0)}px;top:${G.topM - 132 * G.s}px;font-size:${Math.max(9, 11 * G.s)}px`;
   // Rand & Marke
@@ -572,13 +657,16 @@ input.addEventListener('beforeinput', e => {
 });
 
 input.addEventListener('input', () => {
-  holdPaper = false;
+  if (input.value.includes('\t')) {   // Tabulatoren als Leerzeichen, damit jede Type gleich breit bleibt
+    const c = input.selectionEnd, before = input.value.slice(0, c).split('\t').length - 1;
+    input.value = input.value.replace(/\t/g, '    '); input.setSelectionRange(c + before * 3, c + before * 3);
+  }
   const v = input.value, old = lastValue, pageBefore = Math.floor(prevCaret.line / G.lines);
   const diff = v.length - old.length;
   const sel = input.selectionEnd;
   if (diff > 0) {
-    const ins = v.slice(sel - diff, sel);
-    const last = ins[ins.length - 1];
+    const ins = sel >= diff ? v.slice(sel - diff, sel) : '';
+    const last = ins[ins.length - 1] || v[sel - 1] || ' ';   // Autokorrektur kann Text vor der Schreibstelle ersetzen
     if (last === '\n') { const from = prevCaret.col; freshIdx = -1; renderText(); place({ typed: true }); Sound.ret(from / G.cols); haptic(1.6); Motion.ret(from); }
     else {
       freshIdx = sel - 1; renderText();
@@ -607,14 +695,14 @@ function moveCaretTo(ni, extend) {
   updateSelection();
 }
 function updateSelection() {
-  if (input.selectionStart === input.selectionEnd && !touch) holdPaper = false;
   const before = prevCaret.line;
   lastSel = input.selectionEnd; lastSelStart = input.selectionStart;
   freshIdx = -1; renderText(); place();
   if (prevCaret.line !== before) Sound.knob();
 }
 input.addEventListener('keydown', e => {
-  const vertical = { ArrowUp: -1, ArrowDown: 1, PageUp: -G.lines, PageDown: G.lines }[e.key];
+  selByPointer = false;
+  const vertical = { ArrowUp: -1, ArrowDown: 1, UIKeyInputUpArrow: -1, UIKeyInputDownArrow: 1, PageUp: -G.lines, PageDown: G.lines, UIKeyInputPageUp: -G.lines, UIKeyInputPageDown: G.lines }[e.key];
   if (vertical && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     const pos = posOf(layout, caretIndex());
@@ -660,56 +748,23 @@ function indexAt(cx, cy) {
   const L = layout[li], col = Math.max(0, Math.round((x - G.mL) / G.cw));
   return Math.min(L.start + col, L.end);
 }
-function wordAt(i) {
-  const t = input.value, isW = c => c && !/\s/.test(c);
-  let a = i, b = i;
-  if (!isW(t[a]) && isW(t[a - 1])) a = b = i - 1;
-  while (a > 0 && isW(t[a - 1])) a--;
-  while (b < t.length && isW(t[b])) b++;
-  return [a, Math.max(a, b)];
-}
-let touch = null, pendingSel = null;
-paper.addEventListener('pointerdown', e => {
-  if (e.button > 0 || isPanelOpen()) return;
-  closeMenu();
+// Fingertipp/Markieren im Textfeld macht das iPad selbst. Währenddessen steht das Papier still.
+const touchOn = () => { touching = true; selByPointer = true; };
+const touchOff = () => { if (!touching) return; touching = false; setTimeout(updateSelection, 30); };
+input.addEventListener('pointerdown', touchOn, { passive: true });
+input.addEventListener('touchstart', touchOn, { passive: true });
+['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(ev => input.addEventListener(ev, touchOff, { passive: true }));
+// Tipp aufs Papier neben dem Text (Rand, unter der letzten Zeile): Schreibstelle dorthin
+paper.addEventListener('click', e => {
+  if (e.target === input || isPanelOpen()) return;
   const idx = indexAt(e.clientX, e.clientY);
-  touch = { x: e.clientX, y: e.clientY, idx, drag: false, long: false };
-  try { paper.setPointerCapture(e.pointerId); } catch (_) {}
-  touch.timer = setTimeout(() => {   // lange drücken: Wort markieren + Bearbeiten-Menü
-    if (!touch || touch.drag) return;
-    touch.long = true; holdPaper = true;
-    const [a, b] = wordAt(touch.idx);
-    input.setSelectionRange(a, b, 'forward'); updateSelection(); haptic(1.2);
-    showEditMenu(touch.x, touch.y);
-  }, 520);
-});
-paper.addEventListener('pointermove', e => {
-  if (!touch || touch.long) return;
-  if (!touch.drag && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 9) return;
-  touch.drag = true; holdPaper = true; clearTimeout(touch.timer);
-  const ni = indexAt(e.clientX, e.clientY), a = touch.idx;
-  input.setSelectionRange(Math.min(a, ni), Math.max(a, ni), ni < a ? 'backward' : 'forward');
-  updateSelection();
-});
-paper.addEventListener('pointerup', e => {
-  if (!touch) return;
-  clearTimeout(touch.timer);
-  const t = touch; touch = null;
-  if (t.long) return;
-  if (t.drag) { pendingSel = [input.selectionStart, input.selectionEnd, input.selectionDirection]; if (input.selectionEnd > input.selectionStart) showEditMenu(e.clientX, e.clientY); }
-  else { pendingSel = [t.idx, t.idx, 'none']; holdPaper = false; }
-  // Schreibstelle sofort zeigen, Tastatur im touchend/click (iPad verlangt dafür eine echte Geste)
-  input.setSelectionRange(...pendingSel); updateSelection();
-});
-paper.addEventListener('pointercancel', () => { if (touch) clearTimeout(touch.timer); touch = null; });
-const applyPending = () => {
-  if (!pendingSel || isPanelOpen()) return;
-  const ps = pendingSel; pendingSel = null;
   input.focus({ preventScroll: true });
-  input.setSelectionRange(...ps); updateSelection();
-};
-paper.addEventListener('touchend', applyPending);
-paper.addEventListener('click', applyPending);
+  input.setSelectionRange(idx, idx); updateSelection();
+});
+// iOS scrollt gern versteckte Container, um die Schreibstelle zu zeigen – das Papier positioniert sich selbst
+[paper, app].forEach(el => el.addEventListener('scroll', () => { if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } }));
+input.addEventListener('scroll', () => { if (input.scrollTop) input.scrollTop = 0; });
+window.addEventListener('scroll', () => { if (window.scrollY || window.scrollX) window.scrollTo(0, 0); });
 
 /* ------------------------------------------------------------------ Kopieren / Einfügen */
 function selectedText() { return input.value.slice(input.selectionStart, input.selectionEnd); }
@@ -739,17 +794,6 @@ async function pasteClip() {
   input.dispatchEvent(new Event('input'));
 }
 function selectAll() { input.focus({ preventScroll: true }); input.setSelectionRange(0, input.value.length, 'forward'); updateSelection(); }
-function showEditMenu(x, y) {
-  const has = input.selectionEnd > input.selectionStart;
-  const items = [];
-  if (has) items.push({ label: 'Kopieren', run: () => copySel(false) });
-  if (has && S().del !== 'gesperrt') items.push({ label: 'Ausschneiden', run: () => copySel(true) });
-  items.push({ label: 'Einfügen', run: pasteClip });
-  items.push({ label: 'Alles auswählen', run: selectAll });
-  if (has) items.push({ label: 'Auswahl aufheben', run: () => { const c = caretIndex(); input.focus({ preventScroll: true }); input.setSelectionRange(c, c); updateSelection(); } });
-  // als schmale Leiste über der Markierung, wie das Bearbeiten-Menü des iPad
-  openMenu({ getBoundingClientRect: () => ({ left: x, right: x, top: y - G.fs * 1.4, bottom: y + G.fs * .6 }) }, items, 'bar');
-}
 document.addEventListener('keydown', e => {
   if (document.activeElement === input || isPanelOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') focusInput();
@@ -1064,7 +1108,7 @@ const PAGES = {
     { note: '<b>Endlos schreiben:</b> Es gibt keine Zeichengrenze. Das Papier läuft wie eine Rolle weiter; die Anzeige „A4 1 / 1“ zählt nur die A4-Seiten mit und springt auf Wunsch zu einer Seite.' },
     { note: '<b>Kein Ton?</b> Einmal aufs Papier tippen, Lautstärke am iPad hochdrehen und im Studio unter „Klang und Haptik“ den Probeanschlag drücken.' },
     { note: '<b>Zeilen wechseln:</b> <kbd>↑</kbd> <kbd>↓</kbd> gehen eine Zeile hoch oder runter, <kbd>⇞</kbd> <kbd>⇟</kbd> eine Seite. Oder einfach auf eine Stelle im Papier tippen.' },
-    { note: '<b>Kopieren & Einfügen:</b> <kbd>⌘C</kbd> <kbd>⌘X</kbd> <kbd>⌘V</kbd> <kbd>⌘A</kbd>. Auf dem Papier ziehen markiert Text, lange drücken markiert ein Wort und öffnet Kopieren / Ausschneiden / Einfügen.' },
+    { note: '<b>Kopieren & Einfügen:</b> wie überall auf dem iPad – auf ein Wort doppelt tippen oder lange drücken, die Griffe ziehen, dann Kopieren / Einfügen im Menü. Oder die Tasten in der Tastaturleiste bzw. <kbd>⌘C</kbd> <kbd>⌘X</kbd> <kbd>⌘V</kbd> <kbd>⌘A</kbd>.' },
     { note: '<b>Box:</b> Alle Briefe. Links oben. Gelöschte landen in „Zuletzt gelöscht“.' },
     { note: '<b>Teilen:</b> Als Text, Bild (PNG), Textdatei oder über Drucken als PDF.' },
   ] }),
@@ -1195,7 +1239,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { con
 window.addEventListener('pagehide', () => save(true));
 
 function start() {
-  applyGeometry(); loadPage();
+  paper.appendChild(input);   // Textfeld liegt im Papier und fährt mit
+  ADV = 0; applyGeometry(); loadPage();
   requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove('booting')));
 }
 (document.fonts && document.fonts.load) ? Promise.all([document.fonts.load('20px "Special Elite"'), document.fonts.load('16px "Courier Prime"')]).catch(() => {}).then(start) : start();
