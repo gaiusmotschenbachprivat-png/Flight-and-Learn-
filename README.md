@@ -5,17 +5,19 @@ Deutsch, Euro, Datumsformat TT.MM.JJJJ. Alle Daten bleiben lokal und verschlüss
 
 ## Funktionen
 
+Überall (Seitenleiste bzw. oben rechts auf dem Handy) gibt es **„+ Ausgabe“**: Betrag, Kategorie antippen, speichern – fertig.
+
 | Bereich | Inhalt |
 | --- | --- |
-| Dashboard | Netto-/Gesamtvermögen, liquide/investiert, Verbindlichkeiten, Vermögensgruppen, Verlauf (1M–Max) mit Zerlegung in eigene Sparleistung, Einzahlungen Dritter, Zinsen, Kursgewinne, Kursverluste, Gebühren und sonstige Veränderungen, Sparplan des Monats, Ziele, Prognose 5/10/15 Jahre |
-| Konten | Konten anlegen/bearbeiten/archivieren, Kontostand bestätigen, Mindest-/Zielbestand, letzte Aktualisierung und Importfehler |
-| Einnahmen & Ausgaben | Monats-/Jahresübersicht, Ausgaben-Tabelle (je Kategorie eintragen, Monat mit Plan/Rest, Jahresmatrix Kategorie × Monat, Sparen & Invest getrennt), Budget vs. Ist mit Monatstempo, Buchungen (Filter, Massenbearbeitung, Kategorie-Vorschläge bestätigen), Plan & Budget (Einnahmen inkl. Minijob-Aktivierung, Fixkosten, Budgets, Kategorien, Regeln, Sparquoten-Rechner), Analyse (wiederkehrende Zahlungen, Preiserhöhungen, erhöhte Ausgaben, große Einzelausgaben), Rücklagen, CSV-Import |
-| Investments | Positionen mit Wert, eigenen und fremden Einzahlungen, Einstand, G/V €/%, Anteilen, Ø-Kaufkurs, Kursaktualisierung; Deka (Sparrate der Eltern) separat; Entwicklung, Monats-/Jahresperformance (Modified Dietz), Steuerübersicht inkl. Vorabpauschale und Freistellungsaufträgen |
-| Vermögensprognose | Zinseszinsrechner (3/5/7/10 % + eigene, Phasen, Inflation, TER, Steuern, Jahrestabelle), Sparplan-Phasen 0–3 mit Pufferregel und „Sparrate buchen“, Langfrist-Szenario (Phase 4) |
-| Ziele | Fortschritt, Fehlbetrag, voraussichtliches Datum aus der Sparplan-Simulation, nötige Monatsrate bis zum Zieldatum |
-| Finanzielle Unabhängigkeit | Kapitalbedarf bei 2,5/3/3,5/4 % Entnahme, brutto/netto, Inflation, Erreichbarkeit laut Plan |
-| Weekly Wealth Review | Sonntags-Check in 10 Punkten, automatische Zusammenfassung und Auffälligkeiten, Verlauf |
-| Einstellungen | Beträge verbergen, Sicherung/Wiederherstellung, tägliche Wiederherstellungspunkte, Export (Excel, PDF, CSV), Bankanbindungs-Status, Annahmen (Rendite, Inflation, Steuer, Basiszins) |
+| Übersicht | Nettovermögen mit liquide/investiert und allen Konten, Schnellaktionen (Ausgabe eintragen, Ausgaben-Tabelle, Kontostände, Sparrate), Ausgaben des Monats vs. Plan mit Top-Kategorien, Sparplan des Monats, Ziele, Vermögensverlauf (ab zwei Wochen Daten) mit Zerlegung der Veränderung |
+| Ausgaben & Budget | **Ausgaben** (Tabelle je Kategorie, Monat mit Plan/Rest, Jahresmatrix, Sparen & Invest getrennt) · **Buchungen** (Filter, Massenbearbeitung, Kategorie-Vorschläge) · **Budget** (Monatsrechnung, Einnahmen inkl. Minijob-Aktivierung, Fixkosten, Budgets, Kategorien, Regeln, Rücklagen – alles per Antippen bearbeitbar) · **Auswertung** (Monat/Jahr, Budget vs. Ist, wiederkehrende Zahlungen, Preiserhöhungen, Sparquoten-Rechner) · **Import** (CSV) |
+| Konten | Kompakte Kontokarten mit Stand, Mindest-/Zielbestand und „Kontostand aktualisieren“; Details (Buchungen, Import-Status, Bearbeiten, Archivieren) aufklappbar |
+| Investments | Positionen mit Wert, eigenen und fremden Einzahlungen, Einstand, G/V €/%, Anteilen, Ø-Kaufkurs, Kursaktualisierung; Deka (Sparrate der Eltern) separat; Entwicklung, Performance (Modified Dietz), Steuern inkl. Vorabpauschale |
+| Planung & Ziele | **Sparplan** (Phasen 0–3, Pufferregel, „Sparrate buchen“) · **Ziele** (Fortschritt, voraussichtliches Datum, nötige Rate) · **Zinseszins** · **Langfrist** (Phase 4) · **Unabhängigkeit** (Kapitalbedarf bei 2,5–4 % Entnahme) |
+| Weekly Review | Sonntags-Check in 10 Punkten, automatische Zusammenfassung und Auffälligkeiten, Verlauf |
+| Einstellungen | Beträge verbergen, Sicherung/Wiederherstellung, tägliche Wiederherstellungspunkte, Export (Excel, PDF, CSV), Bankanbindungs-Status, Annahmen |
+
+Alte Links (`#/ziele`, `#/fi`, `#/cashflow/analyse`, `#/cashflow/ruecklagen`) funktionieren weiter.
 
 ## Architekturentscheidungen
 

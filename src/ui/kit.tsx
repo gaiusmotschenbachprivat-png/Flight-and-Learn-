@@ -25,16 +25,31 @@ export function Page({ title, subtitle, actions, children }: { title: string; su
   )
 }
 
+/** Content of a sub-tab: optional intro line and actions, then the sections. */
+export function SubPage({ intro, actions, children }: { intro?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="space-y-5 md:space-y-6">
+      {(intro || actions) && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {intro ? <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-muted">{intro}</p> : <span />}
+          {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        </div>
+      )}
+      {children}
+    </div>
+  )
+}
+
 export function Card({ title, action, children, className, pad = true, sub }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; pad?: boolean; sub?: ReactNode }) {
   return (
     <section className={cx('min-w-0 rounded-[var(--radius-card)] border border-line bg-surface', pad && 'p-4 sm:p-5', className)}>
       {(title || action) && (
-        <div className={cx('mb-4 flex items-start justify-between gap-3', !pad && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
-          <div className="min-w-0">
+        <div className={cx('mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2', !pad && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
+          <div className="min-w-0 flex-1">
             {title && <h2 className="text-[13px] font-medium uppercase tracking-[0.08em] text-muted">{title}</h2>}
             {sub && <div className="mt-1 text-xs text-faint">{sub}</div>}
           </div>
-          {action && <div className="shrink-0">{action}</div>}
+          {action && <div className="max-w-full shrink-0">{action}</div>}
         </div>
       )}
       {children}
@@ -255,9 +270,9 @@ export function DateInput({ value, onChange, className }: { value: string; onCha
   return <input type="date" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} className={cx(inputCls, 'num', className)} />
 }
 
-export function Select<T extends string>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; className?: string }) {
+export function Select<T extends string>({ value, onChange, options, className, disabled }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; className?: string; disabled?: boolean }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value as T)} className={cx(inputCls, 'appearance-none bg-[length:12px] bg-[right_12px_center] bg-no-repeat pr-8', className)} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238a91a2' stroke-width='1.5'/%3E%3C/svg%3E\")" }}>
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)} className={cx(inputCls, 'appearance-none bg-[length:12px] bg-[right_12px_center] bg-no-repeat pr-8', className)} style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238a91a2' stroke-width='1.5'/%3E%3C/svg%3E\")" }}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -280,6 +295,7 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={typeof label === 'string' ? label : undefined}
         onClick={() => onChange(!checked)}
         className={cx('relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors', checked ? 'border-gold/60 bg-gold/80' : 'border-line-strong bg-surface-3')}
       >
@@ -291,7 +307,7 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
 
 export function Segmented<T extends string>({ value, onChange, options, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; size?: 'sm' | 'md' }) {
   return (
-    <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-surface-2 p-0.5 scrollbar-thin" role="tablist">
+    <div className="inline-flex max-w-full flex-wrap rounded-lg border border-line bg-surface-2 p-0.5" role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -310,21 +326,27 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; badge?: number }[] }) {
   return (
-    <div className="-mx-4 overflow-x-auto px-4 scrollbar-thin sm:mx-0 sm:px-0">
-      <div className="flex min-w-max gap-1 border-b border-line">
-        {tabs.map((t) => (
+    <nav className="flex flex-wrap gap-1.5 md:flex-nowrap md:gap-1 md:overflow-x-auto md:border-b md:border-line md:scrollbar-thin" aria-label="Bereiche">
+      {tabs.map((t) => {
+        const on = value === t.value
+        return (
           <button
             key={t.value}
             type="button"
+            aria-current={on ? 'page' : undefined}
             onClick={() => onChange(t.value)}
-            className={cx('relative -mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13.5px] font-medium transition-colors', value === t.value ? 'border-gold text-ink' : 'border-transparent text-muted hover:text-ink-2')}
+            className={cx(
+              'relative flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition-colors md:text-[13.5px]',
+              'md:-mb-px md:h-auto md:rounded-none md:border-0 md:border-b-2 md:px-3 md:py-2.5',
+              on ? 'border-gold/60 bg-gold/10 text-ink md:border-gold md:bg-transparent' : 'border-line text-muted hover:text-ink-2 md:border-transparent',
+            )}
           >
             {t.label}
             {!!t.badge && <span className="rounded-full bg-gold/20 px-1.5 text-[10px] text-gold-soft">{t.badge}</span>}
           </button>
-        ))}
-      </div>
-    </div>
+        )
+      })}
+    </nav>
   )
 }
 

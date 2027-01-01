@@ -6,7 +6,7 @@ import { fmtDate, fmtPct } from '../lib/format'
 import { uid } from '../lib/id'
 import { avgCashRate, goalStatuses, METRIC_LABEL } from '../domain/goals'
 import { simulate } from '../domain/savingsPlan'
-import { Badge, Button, Card, DateInput, Disclaimer, Field, Money, MoneyInput, Page, Progress, Select, Sheet, TextInput, toast, useConfirm, cx } from '../ui/kit'
+import { Badge, Button, Card, DateInput, Disclaimer, Field, Money, MoneyInput, Progress, SubPage, Select, Sheet, TextInput, toast, useConfirm, cx } from '../ui/kit'
 
 function GoalEditor({ initial, onClose }: { initial: Partial<Goal>; onClose: () => void }) {
   const db = useDB()
@@ -71,7 +71,7 @@ export default function Goals() {
     })
 
   return (
-    <Page title="Finanzielle Ziele" subtitle={`Schätzungen: Sparplan-Phasen mit ${fmtPct(db.settings.defaultReturn)} p. a. auf Investments (Modell)`} actions={<Button size="sm" variant="primary" onClick={() => setEdit({ metric: 'networth', accountIds: [] })}>Ziel hinzufügen</Button>}>
+    <SubPage intro={`Termine geschätzt aus deinem Sparplan mit ${fmtPct(db.settings.defaultReturn)} p. a. auf Investments (Modell).`} actions={<Button size="sm" variant="primary" onClick={() => setEdit({ metric: 'networth', accountIds: [] })}>Ziel hinzufügen</Button>}>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {list.map((s, i) => (
           <Card key={s.goal.id} className={s.reached ? 'border-pos/25' : ''}>
@@ -127,6 +127,6 @@ export default function Goals() {
       <Disclaimer>Voraussichtliche Termine stammen aus einer Monats-Simulation deines Sparplans (inkl. Pufferregel und Phasenwechsel) – reale Renditen schwanken. Die benötigte Monatsrate ist eine Rentenrechnung mit Zahlung zu Monatsbeginn.</Disclaimer>
       {edit && <GoalEditor initial={edit} onClose={() => setEdit(null)} />}
       {confirm.ui}
-    </Page>
+    </SubPage>
   )
 }

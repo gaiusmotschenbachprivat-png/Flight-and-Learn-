@@ -1,10 +1,12 @@
-import { useState } from 'react'
+// Budget: monthly plan (incomes − fixed costs − variable budgets = savings). Lists to read, sheets to edit.
+import { useState, type ReactNode } from 'react'
+import type { ID } from '../../db/schema'
 import { update, useDB } from '../../db/store'
 import { today } from '../../lib/dates'
-import { fmtDate, fmtPct } from '../../lib/format'
+import { fmtDate, fmtPct, round2 } from '../../lib/format'
 import { uid } from '../../lib/id'
 import { monthlyPlan } from '../../domain/budget'
-import { Badge, Button, Card, DateInput, Field, Grid, IconButton, Money, MoneyInput, Note, Row, Select, Sheet, TextInput, toast, useConfirm } from '../../ui/kit'
+import { Badge, Button, Card, DateInput, Field, Grid, IconButton, Money, MoneyInput, Note, Row, Select, Sheet, TextInput, Toggle, cx, toast, useConfirm } from '../../ui/kit'
 
 const X = () => (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -14,20 +16,22 @@ const X = () => (
 
 const PALETTE = ['#c9ab6e', '#4d8fe0', '#2fae78', '#9887ef', '#e06363', '#d9a74a', '#5fb3c4', '#b07fc9', '#8a91a2']
 
-function SavingsRateCalc({ income, spend }: { income: number; spend: number }) {
-  const [inc, setInc] = useState<number | null>(income)
-  const [out, setOut] = useState<number | null>(spend)
+export function SavingsRateCalc() {
+  const db = useDB()
+  const p = monthlyPlan(db)
+  const [inc, setInc] = useState<number | null>(p.income)
+  const [out, setOut] = useState<number | null>(round2(p.fixed + p.variable))
   const [extra, setExtra] = useState<number | null>(50)
   const i = inc ?? 0
   const o = out ?? 0
   const save = i - o
   const save2 = save + (extra ?? 0)
   return (
-    <Card title="Sparquoten-Rechner" sub="Was-wäre-wenn – ändert deinen Plan nicht.">
-      <div className="grid grid-cols-3 gap-3">
+    <Card title="Sparquoten-Rechner" sub="Was wäre, wenn … – ändert deinen Plan nicht.">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Einnahmen / Monat"><MoneyInput value={inc} onChange={setInc} /></Field>
         <Field label="Ausgaben / Monat"><MoneyInput value={out} onChange={setOut} /></Field>
-        <Field label="Weniger ausgeben"><MoneyInput value={extra} onChange={setExtra} /></Field>
+        <Field label="Weniger ausgeben um"><MoneyInput value={extra} onChange={setExtra} /></Field>
       </div>
       <div className="mt-4 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
         <div>
@@ -45,13 +49,36 @@ function SavingsRateCalc({ income, spend }: { income: number; spend: number }) {
   )
 }
 
+/** A tappable list row: name + small line left, amount right. */
+function Line({ title, sub, amount, muted, onClick, badge }: { title: ReactNode; sub?: ReactNode; amount: number; muted?: boolean; onClick: () => void; badge?: ReactNode }) {
+  return (
+    <button onClick={onClick} className="flex w-full items-center justify-between gap-3 border-b border-line py-2.5 text-left last:border-b-0 hover:bg-surface-2/40">
+      <span className="min-w-0">
+        <span className={cx('flex items-center gap-2 truncate text-sm', muted ? 'text-faint' : 'text-ink')}>
+          <span className="truncate">{title}</span>
+          {badge}
+        </span>
+        {sub && <span className="block truncate text-[11.5px] text-faint">{sub}</span>}
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
+        <Money v={amount} className={cx('text-sm', muted && 'text-faint line-through decoration-1')} />
+        <span className="text-faint" aria-hidden>›</span>
+      </span>
+    </button>
+  )
+}
+
+type Edit =
+  | { kind: 'income'; id?: ID; name: string; amount: number | null; categoryId: ID; active: boolean; activatedAt?: string; note?: string }
+  | { kind: 'fixed'; id?: ID; name: string; amount: number | null; categoryId: ID; active: boolean }
+  | { kind: 'budget'; id?: ID; categoryId: ID; amount: number | null }
+
 export default function PlanTab() {
   const db = useDB()
   const p = monthlyPlan(db)
   const confirm = useConfirm()
-  const [activate, setActivate] = useState<string | null>(null)
-  const [actDate, setActDate] = useState(today())
-  const [newCat, setNewCat] = useState<{ name: string; kind: 'income' | 'expense' } | null>(null)
+  const [edit, setEdit] = useState<Edit | null>(null)
+  const [newCat, setNewCat] = useState<{ id?: string; name: string; kind: 'income' | 'expense' } | null>(null)
   const incomeCats = db.categories.filter((c) => c.kind === 'income')
   const expenseCats = db.categories.filter((c) => c.kind === 'expense')
   const catName = (id: string) => db.categories.find((c) => c.id === id)?.name ?? '—'
@@ -59,103 +86,72 @@ export default function PlanTab() {
   return (
     <div className="space-y-5 md:space-y-6">
       <Card title="Monatsrechnung">
-        <div className="grid grid-cols-1 gap-x-10 md:grid-cols-2">
-          <div>
-            <Row label="Einnahmen (aktiv)"><Money v={p.income} /></Row>
-            <Row label="− Fixkosten"><Money v={-p.fixed} /></Row>
-            <Row label={<span className="font-medium text-ink">= Verfügbar</span>}><Money v={p.available} className="font-medium" /></Row>
-          </div>
-          <div>
-            <Row label="− Variable Budgets"><Money v={-p.variable} /></Row>
-            <Row label={<span className="font-medium text-gold-soft">= Sparleistung</span>}><Money v={p.savings} className="font-semibold text-gold-soft" /></Row>
-            <Row label="Sparquote"><span className="num">{fmtPct(p.savingsRate)}</span></Row>
-          </div>
+        <Row label="Einnahmen (aktiv)"><Money v={p.income} /></Row>
+        <Row label="− Fixkosten"><Money v={-p.fixed} /></Row>
+        <Row label="− Variable Budgets"><Money v={-p.variable} /></Row>
+        <div className="mt-1 flex items-baseline justify-between border-t border-line-strong pt-3">
+          <span className="text-sm font-medium text-gold-soft">= Sparleistung pro Monat</span>
+          <span className="text-right">
+            <Money v={p.savings} className="text-lg font-semibold text-gold-soft" />
+            <span className="block text-xs text-faint">Sparquote {fmtPct(p.savingsRate)}</span>
+          </span>
         </div>
-        <p className="mt-3 text-xs text-faint">Die Deka-Sparrate der Eltern (25 €) läuft separat und ist hier bewusst nicht enthalten.</p>
+        <p className="mt-3 text-xs text-faint">Die Deka-Sparrate der Eltern läuft separat und ist hier bewusst nicht enthalten. Antippen zum Ändern.</p>
       </Card>
 
-      <Grid cols="lg:grid-cols-2">
-        <Card title="Einnahmen" action={<Button size="sm" variant="ghost" onClick={() => update((d) => void d.incomes.push({ id: uid('inc-'), name: 'Neue Einnahme', amount: 0, categoryId: incomeCats[0]?.id ?? 'cat-income-other', accountId: d.plan.sourceAccountId, active: true }))}>+ Einnahme</Button>}>
-          <div className="space-y-3">
-            {db.incomes.map((i) => (
-              <div key={i.id} className="rounded-xl border border-line p-3">
-                <div className="grid grid-cols-[1fr_120px_auto] items-center gap-2">
-                  <TextInput value={i.name} onChange={(v) => update((d) => void (d.incomes.find((x) => x.id === i.id)!.name = v))} />
-                  <MoneyInput value={i.amount} onChange={(v) => update((d) => void (d.incomes.find((x) => x.id === i.id)!.amount = v ?? 0))} />
-                  <IconButton label="Entfernen" onClick={() => confirm.ask(`Einnahme „${i.name}“ entfernen?`, () => update((d) => void (d.incomes = d.incomes.filter((x) => x.id !== i.id))))}>
-                    <X />
-                  </IconButton>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                  <Select value={i.categoryId} onChange={(v) => update((d) => void (d.incomes.find((x) => x.id === i.id)!.categoryId = v))} options={incomeCats.map((c) => ({ value: c.id, label: c.name }))} className="!h-8 !w-auto text-xs" />
-                  {i.active ? <Badge tone="pos">aktiv{i.activatedAt ? ` seit ${fmtDate(i.activatedAt)}` : ''}</Badge> : <Badge tone="warn">geplant – nicht eingerechnet</Badge>}
-                  <span className="ml-auto">
-                    {i.active ? (
-                      <Button size="sm" variant="ghost" onClick={() => update((d) => void Object.assign(d.incomes.find((x) => x.id === i.id)!, { active: false, activatedAt: undefined }))}>
-                        Pausieren
-                      </Button>
-                    ) : (
-                      <Button size="sm" onClick={() => (setActDate(today()), setActivate(i.id))}>
-                        Aktivieren
-                      </Button>
-                    )}
-                  </span>
-                </div>
-                {i.note && !i.active && <div className="mt-2 text-xs text-faint">{i.note}</div>}
-              </div>
-            ))}
-          </div>
+      <Grid cols="lg:grid-cols-3">
+        <Card title="Einnahmen" action={<Button size="sm" variant="ghost" onClick={() => setEdit({ kind: 'income', name: '', amount: null, categoryId: incomeCats[0]?.id ?? 'cat-income-other', active: true })}>+ Einnahme</Button>}>
+          {db.incomes.map((i) => (
+            <Line
+              key={i.id}
+              title={i.name}
+              sub={i.active ? [catName(i.categoryId) !== i.name && catName(i.categoryId), i.activatedAt && `seit ${fmtDate(i.activatedAt)}`].filter(Boolean).join(' · ') || undefined : 'zählt noch nicht im Plan'}
+              badge={!i.active ? <Badge tone="warn">geplant</Badge> : undefined}
+              amount={i.amount}
+              muted={!i.active}
+              onClick={() => setEdit({ kind: 'income', ...i })}
+            />
+          ))}
+          <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe aktiv</span><Money v={p.income} className="font-medium" /></div>
         </Card>
 
-        <div className="space-y-5 md:space-y-6">
-          <Card title="Fixkosten" action={<Button size="sm" variant="ghost" onClick={() => update((d) => void d.fixedCosts.push({ id: uid('fix-'), name: 'Neue Fixkosten', amount: 0, categoryId: 'cat-subs', accountId: d.plan.sourceAccountId, active: true }))}>+ Fixkosten</Button>}>
-            {db.fixedCosts.map((f) => (
-              <div key={f.id} className="grid grid-cols-[1fr_110px_auto_auto] items-center gap-2 border-b border-line py-2 last:border-0">
-                <div className="min-w-0">
-                  <TextInput value={f.name} onChange={(v) => update((d) => void (d.fixedCosts.find((x) => x.id === f.id)!.name = v))} className={f.active ? '' : 'opacity-50'} />
-                  <div className="mt-1 text-[11px] text-faint">{catName(f.categoryId)}</div>
-                </div>
-                <MoneyInput value={f.amount} onChange={(v) => update((d) => void (d.fixedCosts.find((x) => x.id === f.id)!.amount = v ?? 0))} />
-                <button className="text-[11px] text-muted hover:text-ink" onClick={() => update((d) => void (d.fixedCosts.find((x) => x.id === f.id)!.active = !f.active))}>
-                  {f.active ? 'aktiv' : 'pausiert'}
-                </button>
-                <IconButton label="Entfernen" onClick={() => confirm.ask(`„${f.name}“ entfernen?`, () => update((d) => void (d.fixedCosts = d.fixedCosts.filter((x) => x.id !== f.id))))}>
-                  <X />
-                </IconButton>
-              </div>
-            ))}
-            <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe</span><Money v={p.fixed} className="font-medium" /></div>
-          </Card>
+        <Card title="Fixkosten" action={<Button size="sm" variant="ghost" onClick={() => setEdit({ kind: 'fixed', name: '', amount: null, categoryId: expenseCats[0]?.id ?? 'cat-other', active: true })}>+ Fixkosten</Button>}>
+          {db.fixedCosts.map((f) => (
+            <Line key={f.id} title={f.name} sub={`${catName(f.categoryId)}${f.active ? '' : ' · pausiert'}`} amount={f.amount} muted={!f.active} onClick={() => setEdit({ kind: 'fixed', ...f })} />
+          ))}
+          <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe</span><Money v={p.fixed} className="font-medium" /></div>
+        </Card>
 
-          <Card title="Variable Budgets" action={<Button size="sm" variant="ghost" onClick={() => { const free = expenseCats.find((c) => !db.budgets.some((b) => b.categoryId === c.id)); if (free) update((d) => void d.budgets.push({ id: uid('bud-'), categoryId: free.id, amount: 0 })) }}>+ Budget</Button>}>
-            {db.budgets.map((b) => (
-              <div key={b.id} className="grid grid-cols-[1fr_110px_auto] items-center gap-2 border-b border-line py-2 last:border-0">
-                <Select value={b.categoryId} onChange={(v) => update((d) => void (d.budgets.find((x) => x.id === b.id)!.categoryId = v))} options={expenseCats.map((c) => ({ value: c.id, label: c.name }))} />
-                <MoneyInput value={b.amount} onChange={(v) => update((d) => void (d.budgets.find((x) => x.id === b.id)!.amount = v ?? 0))} />
-                <IconButton label="Entfernen" onClick={() => update((d) => void (d.budgets = d.budgets.filter((x) => x.id !== b.id)))}>
-                  <X />
-                </IconButton>
-              </div>
-            ))}
-            <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe</span><Money v={p.variable} className="font-medium" /></div>
-          </Card>
-        </div>
+        <Card
+          title="Variable Budgets"
+          sub="Was du pro Monat für Alltag ausgeben willst"
+          action={
+            <Button size="sm" variant="ghost" disabled={expenseCats.every((c) => db.budgets.some((b) => b.categoryId === c.id))} onClick={() => setEdit({ kind: 'budget', categoryId: expenseCats.find((c) => !db.budgets.some((b) => b.categoryId === c.id))!.id, amount: null })}>
+              + Budget
+            </Button>
+          }
+        >
+          {db.budgets.map((b) => (
+            <Line key={b.id} title={catName(b.categoryId)} amount={b.amount} onClick={() => setEdit({ kind: 'budget', ...b })} />
+          ))}
+          <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe</span><Money v={p.variable} className="font-medium" /></div>
+        </Card>
       </Grid>
 
-      <SavingsRateCalc income={p.income} spend={p.fixed + p.variable} />
-
       <Grid cols="lg:grid-cols-2">
-        <Card title="Kategorien" action={<Button size="sm" variant="ghost" onClick={() => setNewCat({ name: '', kind: 'expense' })}>+ Kategorie</Button>}>
+        <Card title="Kategorien" sub="Antippen zum Umbenennen" action={<Button size="sm" variant="ghost" onClick={() => setNewCat({ name: '', kind: 'expense' })}>+ Kategorie</Button>}>
           <div className="flex flex-wrap gap-2">
             {db.categories.map((c) => {
               const used = db.transactions.some((t) => t.category === c.id) || db.budgets.some((b) => b.categoryId === c.id) || db.incomes.some((i) => i.categoryId === c.id) || db.fixedCosts.some((f) => f.categoryId === c.id)
               return (
-                <span key={c.id} className="inline-flex items-center gap-1.5 rounded-full border border-line py-1 pl-2.5 pr-1.5 text-xs text-ink-2">
-                  <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
-                  {c.name}
-                  <span className="text-faint">{c.kind === 'income' ? '↑' : '↓'}</span>
+                <span key={c.id} className="inline-flex items-center rounded-full border border-line text-xs text-ink-2">
+                  <button className="inline-flex h-8 items-center gap-1.5 rounded-full pl-3 pr-2 hover:text-ink" onClick={() => setNewCat({ id: c.id, name: c.name, kind: c.kind })}>
+                    <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+                    {c.name}
+                    <span className="text-faint">{c.kind === 'income' ? '↑' : '↓'}</span>
+                  </button>
                   {!used && (
-                    <button aria-label="Kategorie löschen" className="text-faint hover:text-neg" onClick={() => update((d) => void (d.categories = d.categories.filter((x) => x.id !== c.id)))}>
+                    <button aria-label={`Kategorie ${c.name} löschen`} className="mr-1 flex h-7 w-7 items-center justify-center rounded-full text-faint hover:bg-surface-2 hover:text-neg" onClick={() => update((d) => void (d.categories = d.categories.filter((x) => x.id !== c.id)))}>
                       ×
                     </button>
                   )}
@@ -164,10 +160,11 @@ export default function PlanTab() {
             })}
           </div>
         </Card>
-        <Card title="Kategorie-Regeln" sub="Text im Empfänger/Verwendungszweck → Kategorie. Vorschläge bleiben korrigierbar.">
-          <div className="max-h-[300px] overflow-y-auto scrollbar-thin">
+        <Card title="Kategorie-Regeln" sub="Text im Empfänger/Verwendungszweck → Kategorie (für den CSV-Import)">
+          {db.rules.length === 0 && <div className="text-sm text-muted">Noch keine Regeln.</div>}
+          <div className="max-h-[320px] overflow-y-auto scrollbar-thin">
             {db.rules.map((r) => (
-              <div key={r.id} className="flex items-center justify-between gap-3 border-b border-line py-1.5 text-sm last:border-0">
+              <div key={r.id} className="flex items-center justify-between gap-3 border-b border-line py-1 text-sm last:border-0">
                 <span className="min-w-0 truncate">
                   „{r.match}“ <span className="text-faint">→</span> {catName(r.categoryId)}
                 </span>
@@ -181,38 +178,19 @@ export default function PlanTab() {
         </Card>
       </Grid>
 
-      <Sheet
-        open={!!activate}
-        onClose={() => setActivate(null)}
-        title="Einnahme aktivieren"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setActivate(null)}>Abbrechen</Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                update((d) => void Object.assign(d.incomes.find((x) => x.id === activate)!, { active: true, activatedAt: actDate }))
-                toast('Einnahme aktiviert – Monatsplan und Sparplan-Phase aktualisiert')
-                setActivate(null)
-              }}
-            >
-              Aktivieren
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <Field label="Aktiv seit">
-            <DateInput value={actDate} onChange={setActDate} />
-          </Field>
-          <Note>Ab jetzt zählt die Einnahme im Monatsplan. Ist es der Minijob, wird Phase 3 des Sparplans aktiv (+500 € ETF, +80 € Cash).</Note>
-        </div>
-      </Sheet>
+      {edit && <ItemEditor key={`${edit.kind}-${edit.id ?? 'new'}`} initial={edit} onClose={() => setEdit(null)} onDelete={(e) => confirm.ask(`„${e.kind === 'budget' ? catName(e.categoryId) : e.name}“ entfernen?`, () => {
+        update((d) => {
+          if (e.kind === 'income') d.incomes = d.incomes.filter((x) => x.id !== e.id)
+          if (e.kind === 'fixed') d.fixedCosts = d.fixedCosts.filter((x) => x.id !== e.id)
+          if (e.kind === 'budget') d.budgets = d.budgets.filter((x) => x.id !== e.id)
+        })
+        setEdit(null)
+      })} />}
 
       <Sheet
         open={!!newCat}
         onClose={() => setNewCat(null)}
-        title="Neue Kategorie"
+        title={newCat?.id ? 'Kategorie umbenennen' : 'Neue Kategorie'}
         footer={
           <>
             <Button variant="ghost" onClick={() => setNewCat(null)}>Abbrechen</Button>
@@ -220,27 +198,113 @@ export default function PlanTab() {
               variant="primary"
               disabled={!newCat?.name.trim()}
               onClick={() => {
-                update((d) => void d.categories.push({ id: uid('cat-'), name: newCat!.name.trim(), kind: newCat!.kind, color: PALETTE[d.categories.length % PALETTE.length] }))
+                const n = newCat!
+                update((d) => {
+                  const ex = n.id && d.categories.find((x) => x.id === n.id)
+                  if (ex) ex.name = n.name.trim()
+                  else d.categories.push({ id: uid('cat-'), name: n.name.trim(), kind: n.kind, color: PALETTE[d.categories.length % PALETTE.length] })
+                })
                 setNewCat(null)
               }}
             >
-              Anlegen
+              {newCat?.id ? 'Speichern' : 'Anlegen'}
             </Button>
           </>
         }
       >
         {newCat && (
-          <div className="grid grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <Field label="Name">
               <TextInput value={newCat.name} onChange={(name) => setNewCat({ ...newCat, name })} autoFocus />
             </Field>
             <Field label="Art">
-              <Select value={newCat.kind} onChange={(kind) => setNewCat({ ...newCat, kind })} options={[{ value: 'expense', label: 'Ausgabe' }, { value: 'income', label: 'Einnahme' }]} />
+              <Select value={newCat.kind} disabled={!!newCat.id} onChange={(kind) => setNewCat({ ...newCat, kind })} options={[{ value: 'expense', label: 'Ausgabe' }, { value: 'income', label: 'Einnahme' }]} />
             </Field>
           </div>
         )}
       </Sheet>
       {confirm.ui}
     </div>
+  )
+}
+
+function ItemEditor({ initial, onClose, onDelete }: { initial: Edit; onClose: () => void; onDelete: (e: Edit) => void }) {
+  const db = useDB()
+  const [e, setE] = useState<Edit>(initial)
+  const set = (p: Partial<Edit>) => setE((x) => ({ ...x, ...p }) as Edit)
+  const cats = db.categories.filter((c) => c.kind === (e.kind === 'income' ? 'income' : 'expense'))
+  const budgetCats = cats.filter((c) => c.id === initial.categoryId || !db.budgets.some((b) => b.categoryId === c.id))
+  const ok = (e.amount ?? 0) >= 0 && e.amount !== null && (e.kind === 'budget' || e.name.trim().length > 0)
+  const title = { income: 'Einnahme', fixed: 'Fixkosten', budget: 'Budget' }[e.kind]
+  const save = () => {
+    if (!ok) return
+    const amount = round2(e.amount ?? 0)
+    update((d) => {
+      if (e.kind === 'income') {
+        const v = { id: e.id ?? uid('inc-'), name: e.name.trim(), amount, categoryId: e.categoryId, accountId: d.incomes.find((x) => x.id === e.id)?.accountId ?? d.plan.sourceAccountId, active: e.active, activatedAt: e.active ? (e.activatedAt ?? today()) : undefined, note: e.note }
+        const i = d.incomes.findIndex((x) => x.id === v.id)
+        if (i >= 0) d.incomes[i] = { ...d.incomes[i], ...v }
+        else d.incomes.push(v)
+      } else if (e.kind === 'fixed') {
+        const v = { id: e.id ?? uid('fix-'), name: e.name.trim(), amount, categoryId: e.categoryId, accountId: d.fixedCosts.find((x) => x.id === e.id)?.accountId ?? d.plan.sourceAccountId, active: e.active }
+        const i = d.fixedCosts.findIndex((x) => x.id === v.id)
+        if (i >= 0) d.fixedCosts[i] = { ...d.fixedCosts[i], ...v }
+        else d.fixedCosts.push(v)
+      } else {
+        const v = { id: e.id ?? uid('bud-'), categoryId: e.categoryId, amount }
+        const i = d.budgets.findIndex((x) => x.id === v.id)
+        if (i >= 0) d.budgets[i] = v
+        else d.budgets.push(v)
+      }
+    })
+    const wasActive = initial.kind === 'income' && initial.active
+    if (e.kind === 'income' && e.active && !wasActive && initial.id) toast('Einnahme aktiviert – Monatsplan und Sparplan aktualisiert')
+    onClose()
+  }
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={initial.id ? `${title} bearbeiten` : `${title} hinzufügen`}
+      footer={
+        <>
+          {initial.id && (
+            <Button variant="danger" className="mr-auto" onClick={() => onDelete(initial)}>
+              Entfernen
+            </Button>
+          )}
+          <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
+          <Button variant="primary" disabled={!ok} onClick={save}>Speichern</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {e.kind !== 'budget' && (
+          <Field label="Name">
+            <TextInput value={e.name} onChange={(name) => set({ name })} autoFocus={!initial.id} placeholder={e.kind === 'income' ? 'z. B. Minijob' : 'z. B. Handyvertrag'} />
+          </Field>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Betrag pro Monat">
+            <MoneyInput value={e.amount} onChange={(amount) => set({ amount })} autoFocus={e.kind === 'budget' || !!initial.id} />
+          </Field>
+          <Field label="Kategorie">
+            <Select value={e.categoryId} onChange={(categoryId) => set({ categoryId })} options={(e.kind === 'budget' ? budgetCats : cats).map((c) => ({ value: c.id, label: c.name }))} />
+          </Field>
+        </div>
+        {e.kind === 'income' && (
+          <>
+            <Toggle checked={e.active} onChange={(active) => set({ active })} label="Zählt im Monatsplan" hint="Aus = geplante Einnahme, z. B. ein Minijob, der erst später beginnt." />
+            {e.active && (
+              <Field label="Aktiv seit">
+                <DateInput value={e.activatedAt ?? today()} onChange={(activatedAt) => set({ activatedAt })} />
+              </Field>
+            )}
+            {initial.kind === 'income' && !initial.active && e.active && initial.id && /minijob/i.test(initial.name) && <Note>Mit dem Minijob wird Phase 3 des Sparplans aktiv.</Note>}
+          </>
+        )}
+        {e.kind === 'fixed' && <Toggle checked={e.active} onChange={(active) => set({ active })} label="Aktiv" hint="Pausierte Fixkosten zählen nicht im Monatsplan." />}
+      </div>
+    </Sheet>
   )
 }

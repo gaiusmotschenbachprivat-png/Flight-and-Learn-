@@ -11,8 +11,6 @@ const pages: Record<RouteId, React.LazyExoticComponent<() => React.JSX.Element>>
   cashflow: lazy(() => import('./pages/Cashflow')),
   investments: lazy(() => import('./pages/Investments')),
   prognose: lazy(() => import('./pages/Forecast')),
-  ziele: lazy(() => import('./pages/Goals')),
-  fi: lazy(() => import('./pages/Independence')),
   review: lazy(() => import('./pages/Review')),
   einstellungen: lazy(() => import('./pages/Settings')),
 }

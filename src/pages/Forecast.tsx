@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Area, AreaChart, CartesianGrid, Line, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { Allocation, PhaseCondition, PlanPhase, Scenario, ScenarioSegment } from '../db/schema'
 import { update, useDB } from '../db/store'
@@ -14,7 +14,9 @@ import { axisProps, C, eurTick, Legend, TipBox } from '../ui/charts'
 import { Badge, Button, Card, DateInput, Disclaimer, Field, Grid, IconButton, KpiCard, Money, MoneyInput, Note, NumberInput, Page, PercentInput, Row, Segmented, Select, Table, Tabs, TextInput, Toggle, td, tdFirst, toast, useConfirm, cx } from '../ui/kit'
 import { useSubTab } from '../ui/router'
 
-const TABS = ['zinseszins', 'sparplan', 'szenario'] as const
+const TABS = ['sparplan', 'ziele', 'zinseszins', 'szenario', 'fi'] as const
+const Goals = lazy(() => import('./Goals'))
+const Independence = lazy(() => import('./Independence'))
 type Tab = (typeof TABS)[number]
 const RATES = [0.03, 0.05, 0.07, 0.1]
 
@@ -452,13 +454,27 @@ function Scenarios() {
 }
 
 export default function Forecast() {
-  const [tab, setTab] = useSubTab<Tab>(TABS, 'zinseszins')
+  const [tab, setTab] = useSubTab<Tab>(TABS, 'sparplan')
   return (
-    <Page title="Vermögensprognose" subtitle="Alle Werte sind Modellrechnungen – keine Garantie.">
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'zinseszins', label: 'Zinseszins-Rechner' }, { value: 'sparplan', label: 'Sparplan-Phasen' }, { value: 'szenario', label: 'Langfrist-Szenario' }]} />
-      {tab === 'zinseszins' && <Calculator />}
-      {tab === 'sparplan' && <SavingsPlan />}
-      {tab === 'szenario' && <Scenarios />}
+    <Page title="Planung & Ziele" subtitle="Sparplan, Ziele und Prognosen – alles Modellrechnungen, keine Garantie.">
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: 'sparplan', label: 'Sparplan' },
+          { value: 'ziele', label: 'Ziele' },
+          { value: 'zinseszins', label: 'Zinseszins' },
+          { value: 'szenario', label: 'Langfrist' },
+          { value: 'fi', label: 'Unabhängigkeit' },
+        ]}
+      />
+      <Suspense fallback={<div className="min-h-[40vh]" />}>
+        {tab === 'zinseszins' && <Calculator />}
+        {tab === 'sparplan' && <SavingsPlan />}
+        {tab === 'szenario' && <Scenarios />}
+        {tab === 'ziele' && <Goals />}
+        {tab === 'fi' && <Independence />}
+      </Suspense>
     </Page>
   )
 }

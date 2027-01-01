@@ -1,0 +1,119 @@
+// Quick expense entry, reachable from everywhere (top bar, overview, expense table).
+import { useState, useSyncExternalStore } from 'react'
+import type { ID } from '../db/schema'
+import { update, useDB } from '../db/store'
+import { today } from '../lib/dates'
+import { round2 } from '../lib/format'
+import { uid } from '../lib/id'
+import { isDepot } from '../domain/ledger'
+import { Button, DateInput, Field, MoneyInput, Select, Sheet, TextInput, cx, toast } from './kit'
+
+export interface QuickDraft {
+  categoryId?: ID
+  date?: string
+}
+
+let current: QuickDraft | null = null
+let seq = 0
+const listeners = new Set<() => void>()
+const emit = () => listeners.forEach((l) => l())
+
+export function openQuickExpense(d: QuickDraft = {}) {
+  current = { ...d }
+  seq++
+  emit()
+}
+const closeQuick = () => {
+  current = null
+  emit()
+}
+
+/** Rendered once in the shell. */
+export function QuickExpenseHost() {
+  const draft = useSyncExternalStore(
+    (l) => (listeners.add(l), () => listeners.delete(l)),
+    () => current,
+  )
+  if (!draft) return null
+  return <QuickExpense key={seq} draft={draft} onClose={closeQuick} />
+}
+
+function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => void }) {
+  const db = useDB()
+  const accounts = db.accounts.filter((a) => !a.archived && !isDepot(a) && a.kind !== 'liability')
+  const cats = db.categories.filter((c) => c.kind === 'expense')
+  const [amount, setAmount] = useState<number | null>(null)
+  const [date, setDate] = useState(draft.date ?? today())
+  const [note, setNote] = useState('')
+  const [categoryId, setCategoryId] = useState(draft.categoryId ?? '')
+  const [accountId, setAccountId] = useState(accounts.find((a) => a.kind === 'checking')?.id ?? accounts[0]?.id ?? '')
+  const ok = !!amount && amount > 0 && !!accountId && !!date && !!categoryId
+  const save = (again: boolean) => {
+    if (!ok) return
+    update((d) => void d.transactions.push({ id: uid('tx-'), type: 'expense', date, amount: round2(amount!), accountId, category: categoryId, note: note.trim() || undefined, createdAt: new Date().toISOString() }))
+    toast(`Eingetragen: ${cats.find((c) => c.id === categoryId)?.name ?? ''}`)
+    if (again) {
+      setAmount(null)
+      setNote('')
+    } else onClose()
+  }
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Ausgabe eintragen"
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => save(true)} disabled={!ok}>
+            Speichern & weitere
+          </Button>
+          <Button variant="primary" onClick={() => save(false)} disabled={!ok}>
+            Speichern
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save(false)
+        }}
+      >
+        <Field label="Betrag">
+          <MoneyInput value={amount} onChange={setAmount} autoFocus />
+        </Field>
+        <div>
+          <div className="mb-1.5 text-[12.5px] font-medium text-muted">Kategorie{!categoryId && <span className="text-gold-soft"> – bitte wählen</span>}</div>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Kategorie">
+            {cats.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={categoryId === c.id}
+                onClick={() => setCategoryId(c.id)}
+                className={cx('flex h-9 items-center gap-2 rounded-full border px-3 text-[13px] transition-colors', categoryId === c.id ? 'border-gold/70 bg-gold/15 text-ink' : 'border-line text-ink-2 hover:border-line-strong')}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Datum">
+            <DateInput value={date} onChange={setDate} />
+          </Field>
+          <Field label="Bezahlt von">
+            <Select value={accountId} onChange={setAccountId} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
+          </Field>
+        </div>
+        <Field label="Wofür / Wo (optional)">
+          <TextInput value={note} onChange={setNote} placeholder="z. B. Rewe, Tanken, Netflix" />
+        </Field>
+        <button type="submit" className="hidden" />
+      </form>
+    </Sheet>
+  )
+}

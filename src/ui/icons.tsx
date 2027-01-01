@@ -2,7 +2,7 @@ import type { RouteId } from './router'
 
 const P = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
 
-export function NavIcon({ id }: { id: RouteId | 'more' | 'lock' | 'plus' }) {
+export function NavIcon({ id }: { id: RouteId | 'ziele' | 'fi' | 'more' | 'lock' | 'plus' }) {
   switch (id) {
     case 'dashboard':
       return (<svg {...P}><path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 4h6v4h-6zM4 20h6v-3H4z" /></svg>)

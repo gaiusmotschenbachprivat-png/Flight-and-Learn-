@@ -24,7 +24,8 @@ export const axisProps = {
   tick: { fill: C.axis, fontSize: 11 },
 } as const
 
-export const eurTick = (v: number) => fmtEURShort(v)
+/** axis label without spaces so Recharts never wraps it onto two lines */
+export const eurTick = (v: number) => fmtEURShort(v).replace(/\s/g, '')
 
 export interface TipRow {
   name: string

@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useStore, update } from '../db/store'
-import { diffDays, today, weekday } from '../lib/dates'
+import { addDays, diffDays, today, weekday } from '../lib/dates'
 import { fmtDateTime } from '../lib/format'
 import { Logo, NavIcon } from './icons'
 import { cx, Sheet } from './kit'
+import { openQuickExpense, QuickExpenseHost } from './quick'
 import { go, ROUTES, type RouteId } from './router'
 
-const MOBILE_MAIN: RouteId[] = ['dashboard', 'konten', 'cashflow', 'investments']
+const MOBILE_MAIN: RouteId[] = ['dashboard', 'cashflow', 'konten', 'investments']
 
 function EyeIcon({ off }: { off: boolean }) {
   return (
@@ -30,7 +31,8 @@ function useReminders() {
   const days = db.settings.backupReminderDays
   const last = db.settings.lastBackupAt
   const ageDays = diffDays((last ?? db.createdAt).slice(0, 10), today())
-  const backupDue = days > 0 && (last ? ageDays >= days : ageDays >= 1)
+  const snoozed = !!db.settings.backupSnoozeUntil && db.settings.backupSnoozeUntil > today()
+  const backupDue = days > 0 && !snoozed && (last ? ageDays >= days : ageDays >= 1)
   const lastReview = [...db.reviews].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
   const reviewDue = weekday(today()) === 0 && lastReview?.date !== today()
   return { backupDue, reviewDue, neverBackedUp: !last }
@@ -40,7 +42,6 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
   const hide = useStore((s) => s.db?.settings.hideAmounts ?? false)
   const [more, setMore] = useState(false)
   const { backupDue, reviewDue, neverBackedUp } = useReminders()
-  const [dismissed, setDismissed] = useState(false)
   useEffect(() => setMore(false), [route])
   const toggleHide = () => update((d) => void (d.settings.hideAmounts = !d.settings.hideAmounts))
 
@@ -54,6 +55,11 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
             <div className="text-[15px] font-semibold tracking-[0.18em] text-ink">WEALTH</div>
             <div className="text-[11px] text-faint">Privates Vermögens-Cockpit</div>
           </div>
+        </div>
+        <div className="px-3 pb-4">
+          <button onClick={() => openQuickExpense()} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gold text-sm font-semibold text-[#16130c] hover:bg-gold-soft">
+            <NavIcon id="plus" /> Ausgabe eintragen
+          </button>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 scrollbar-thin">
           {ROUTES.map((r) => (
@@ -88,15 +94,18 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
               <Logo size={24} />
               <span className="text-[13px] font-semibold tracking-[0.18em]">WEALTH</span>
             </a>
-            <div className="flex items-center gap-1 text-muted">
-              <button onClick={toggleHide} aria-label="Beträge verbergen" className="flex h-9 w-9 items-center justify-center rounded-lg hover:text-ink">
+            <div className="flex items-center gap-1.5 text-muted">
+              <button onClick={toggleHide} aria-label={hide ? 'Beträge zeigen' : 'Beträge verbergen'} className="flex h-9 w-9 items-center justify-center rounded-lg hover:text-ink">
                 <EyeIcon off={hide} />
+              </button>
+              <button onClick={() => openQuickExpense()} className="flex h-9 items-center gap-1 rounded-full bg-gold pl-2.5 pr-3.5 text-[13px] font-semibold text-[#16130c]">
+                <NavIcon id="plus" /> Ausgabe
               </button>
             </div>
           </div>
         </div>
 
-        {backupDue && !dismissed && (
+        {backupDue && (
           <div className="mx-auto max-w-[1240px] px-4 pt-4 sm:px-6 lg:px-10">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/25 bg-gold-dim/30 px-4 py-2.5 text-[13px] text-gold-soft">
               <span>{neverBackedUp ? 'Deine Daten liegen nur auf diesem Gerät. Erstelle eine Sicherung.' : 'Die letzte Sicherung ist schon eine Weile her.'}</span>
@@ -104,8 +113,8 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
                 <button className="font-medium underline-offset-2 hover:underline" onClick={() => go('einstellungen', 'daten')}>
                   Jetzt sichern
                 </button>
-                <button className="text-muted hover:text-ink" onClick={() => setDismissed(true)}>
-                  Später
+                <button className="text-muted hover:text-ink" onClick={() => update((d) => void (d.settings.backupSnoozeUntil = addDays(today(), 7)))}>
+                  In 7 Tagen erinnern
                 </button>
               </span>
             </div>
@@ -134,6 +143,7 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
           </button>
         </div>
       </nav>
+      <QuickExpenseHost />
       <Sheet open={more} onClose={() => setMore(false)} title="Menü">
         <div className="grid grid-cols-1 gap-1 pb-2">
           {ROUTES.filter((r) => !MOBILE_MAIN.includes(r.id)).map((r) => (

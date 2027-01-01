@@ -1,15 +1,15 @@
 // Expense table: one row per category, enter what was spent, see the month or the whole year at a glance.
 // Entries are ordinary bookings, so they count everywhere else (overview, budget, analysis, balances).
 import { Fragment, useMemo, useState } from 'react'
-import type { ID, Transaction, WealthDB } from '../../db/schema'
+import type { Transaction } from '../../db/schema'
 import { update, useDB } from '../../db/store'
 import { addMonthKey, monthEnd, monthKey, monthRange, today, type MonthKey } from '../../lib/dates'
 import { fmtDate, fmtMonth, fmtMonthShort, round2 } from '../../lib/format'
 import { uid } from '../../lib/id'
 import { expenseTable, SAVE_ROWS } from '../../domain/budget'
-import { isDepot } from '../../domain/ledger'
 import { blankTx } from '../../ui/forms'
-import { Button, Card, DateInput, Field, Money, MoneyInput, Progress, Segmented, Select, Sheet, TextInput, cx, toast, useConfirm } from '../../ui/kit'
+import { openQuickExpense } from '../../ui/quick'
+import { Button, Card, Field, Money, MoneyInput, Progress, Segmented, Sheet, TextInput, cx, toast, useConfirm } from '../../ui/kit'
 
 type TxDraft = ReturnType<typeof blankTx>
 
@@ -22,7 +22,7 @@ function MonthNav({ value, onChange, year }: { value: MonthKey; onChange: (k: Mo
       <Button size="sm" variant="ghost" aria-label="Zurück" onClick={() => onChange(addMonthKey(value, -step))}>
         ‹
       </Button>
-      <span className="min-w-[120px] text-center text-sm font-medium">{year ? value.slice(0, 4) : fmtMonth(value)}</span>
+      <span className="min-w-[104px] text-center text-sm font-medium">{year ? value.slice(0, 4) : fmtMonth(value)}</span>
       <Button size="sm" variant="ghost" aria-label="Weiter" onClick={() => onChange(addMonthKey(value, step))}>
         ›
       </Button>
@@ -37,15 +37,12 @@ function defaultDate(k: MonthKey): string {
   return k < monthKey(t) ? monthEnd(k) : `${k}-01`
 }
 
-const spendAccounts = (db: WealthDB) => db.accounts.filter((a) => !a.archived && !isDepot(a) && a.kind !== 'liability')
-
 export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => void }) {
   const db = useDB()
   const confirm = useConfirm()
   const [mode, setMode] = useState<'month' | 'year'>('month')
   const [k, setK] = useState<MonthKey>(monthKey(today()))
   const [open, setOpen] = useState<string | null>(null)
-  const [quick, setQuick] = useState<{ categoryId: ID; date: string } | null>(null)
   const [newCat, setNewCat] = useState(false)
 
   const months = useMemo(() => (mode === 'year' ? monthRange(`${k.slice(0, 4)}-01`, `${k.slice(0, 4)}-12`) : [k]), [mode, k])
@@ -61,7 +58,7 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
       const to = db.accounts.find((a) => !a.archived && a.kind === 'cash')
       return onEditTx({ ...blankTx(db, 'transfer', from?.id), toAccountId: to?.id, date })
     }
-    setQuick({ categoryId: rowId, date })
+    openQuickExpense({ categoryId: rowId, date })
   }
   const remove = (t: Transaction) =>
     confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?`, () => {
@@ -137,25 +134,28 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
 
       {mode === 'month' ? (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
-            <Card>
-              <div className="text-[11.5px] uppercase tracking-[0.06em] text-faint">Ausgaben {fmtMonth(k)}</div>
-              <div className="num mt-1 text-xl font-semibold"><Money v={monthTotal} /></div>
-              {monthPlan > 0 && <div className="mt-0.5 text-xs text-faint">Plan <Money v={monthPlan} /></div>}
-            </Card>
-            <Card>
-              <div className="text-[11.5px] uppercase tracking-[0.06em] text-faint">{monthPlan >= monthTotal ? 'Noch übrig' : 'Über Plan'}</div>
-              <div className={cx('num mt-1 text-xl font-semibold', monthPlan < monthTotal && 'text-neg')}><Money v={Math.abs(monthPlan - monthTotal)} /></div>
-              <div className="mt-0.5 text-xs text-faint">Budgets + Fixkosten</div>
-            </Card>
-            <Card className="col-span-2 md:col-span-1">
-              <div className="text-[11.5px] uppercase tracking-[0.06em] text-faint">Gespart & investiert</div>
-              <div className="num mt-1 text-xl font-semibold text-pos"><Money v={table.monthSaved(k)} /></div>
-              <div className="mt-0.5 text-xs text-faint">zählt nicht als Ausgabe</div>
-            </Card>
-          </div>
+          <Card>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="text-[11.5px] uppercase tracking-[0.06em] text-faint">Ausgegeben im {fmtMonth(k)}</div>
+                <div className="num mt-1 text-2xl font-semibold"><Money v={monthTotal} /></div>
+                <div className="text-xs text-faint">{monthPlan > 0 ? <>von <Money v={monthPlan} /> geplant</> : 'kein Budget geplant'}</div>
+              </div>
+              {monthPlan > 0 && (
+                <div className="text-right">
+                  <div className={cx('num text-lg font-semibold', monthPlan < monthTotal ? 'text-neg' : 'text-pos')}><Money v={Math.abs(monthPlan - monthTotal)} /></div>
+                  <div className="text-xs text-faint">{monthPlan >= monthTotal ? 'noch übrig' : 'über Plan'}</div>
+                </div>
+              )}
+            </div>
+            {monthPlan > 0 && <Progress value={Math.min(1, monthTotal / monthPlan)} tone={monthPlan < monthTotal ? 'neg' : 'gold'} className="mt-3" />}
+            <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[13px]">
+              <span className="text-muted">Gespart & investiert <span className="text-faint">(keine Ausgabe)</span></span>
+              <Money v={table.monthSaved(k)} className="font-medium text-pos" />
+            </div>
+          </Card>
 
-          <Card title="Ausgaben nach Kategorie" sub="Auf + tippen, um etwas einzutragen. Auf eine Zeile tippen, um die Einträge zu sehen – und auf einen Eintrag, um ihn zu ändern." action={<Button size="sm" variant="ghost" onClick={() => setNewCat(true)}>+ Kategorie</Button>}>
+          <Card title="Ausgaben nach Kategorie" sub="+ trägt etwas ein · Zeile antippen zeigt die Einträge" action={<Button size="sm" variant="ghost" onClick={() => setNewCat(true)}>+ Kategorie</Button>}>
             <div>
               {cats.map((c) => (
                 <Row key={c.id} id={c.id} name={c.name} color={c.color} />
@@ -194,7 +194,6 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
         </Card>
       )}
 
-      <QuickExpense key={quick ? `${quick.categoryId}-${quick.date}` : 'none'} draft={quick} onClose={() => setQuick(null)} />
       <NewCategory open={newCat} onClose={() => setNewCat(false)} />
       {confirm.ui}
     </div>
@@ -260,74 +259,6 @@ function YearGrid({ rows, months, table, passed, onPick }: { rows: { id: string;
         </tbody>
       </table>
     </div>
-  )
-}
-
-function QuickExpense({ draft, onClose }: { draft: { categoryId: ID; date: string } | null; onClose: () => void }) {
-  const db = useDB()
-  const accounts = spendAccounts(db)
-  const [amount, setAmount] = useState<number | null>(null)
-  const [date, setDate] = useState(draft?.date ?? today())
-  const [note, setNote] = useState('')
-  const [categoryId, setCategoryId] = useState(draft?.categoryId ?? '')
-  const [accountId, setAccountId] = useState(accounts.find((a) => a.kind === 'checking')?.id ?? accounts[0]?.id ?? '')
-  if (!draft) return null
-  const ok = !!amount && amount > 0 && !!accountId && !!date
-  const save = (again: boolean) => {
-    if (!ok) return
-    update((d) =>
-      void d.transactions.push({ id: uid('tx-'), type: 'expense', date, amount: round2(amount!), accountId, category: categoryId, note: note.trim() || undefined, createdAt: new Date().toISOString() }),
-    )
-    toast(`Eingetragen: ${db.categories.find((c) => c.id === categoryId)?.name ?? ''}`)
-    if (again) {
-      setAmount(null)
-      setNote('')
-    } else onClose()
-  }
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title="Ausgabe eintragen"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => save(true)} disabled={!ok}>
-            Speichern & weitere
-          </Button>
-          <Button variant="primary" onClick={() => save(false)} disabled={!ok}>
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="space-y-3.5"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save(false)
-        }}
-      >
-        <Field label="Betrag">
-          <MoneyInput value={amount} onChange={setAmount} autoFocus />
-        </Field>
-        <Field label="Kategorie">
-          <Select value={categoryId} onChange={setCategoryId} options={db.categories.filter((c) => c.kind === 'expense').map((c) => ({ value: c.id, label: c.name }))} />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Datum">
-            <DateInput value={date} onChange={setDate} />
-          </Field>
-          <Field label="Bezahlt von">
-            <Select value={accountId} onChange={setAccountId} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
-          </Field>
-        </div>
-        <Field label="Wofür / Wo (optional)">
-          <TextInput value={note} onChange={setNote} placeholder="z. B. Rewe, Tanken, Netflix" />
-        </Field>
-        <p className="text-xs leading-relaxed text-faint">Der Eintrag wird als Ausgabe auf dem gewählten Konto gebucht und zählt in Übersicht, Budget und Kontostand mit.</p>
-        <button type="submit" className="hidden" />
-      </form>
-    </Sheet>
   )
 }
 

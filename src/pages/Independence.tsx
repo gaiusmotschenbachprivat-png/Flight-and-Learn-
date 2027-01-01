@@ -7,7 +7,7 @@ import { FI_RATES, fiNeeds } from '../domain/fi'
 import { avgCashRate } from '../domain/goals'
 import { simulate } from '../domain/savingsPlan'
 import { totalsAt } from '../domain/wealth'
-import { Card, Disclaimer, Field, Grid, KpiCard, Money, MoneyInput, Note, NumberInput, Page, PercentInput, Progress, Row, Table, td, tdFirst, cx } from '../ui/kit'
+import { Card, Disclaimer, Field, Grid, KpiCard, Money, MoneyInput, Note, NumberInput, PercentInput, SubPage, Progress, Row, Table, td, tdFirst, cx } from '../ui/kit'
 
 export default function Independence() {
   const db = useDB()
@@ -30,7 +30,7 @@ export default function Independence() {
   const atTarget = sim[Math.min(sim.length - 1, Math.max(0, r.years * 12 - 1))]
 
   return (
-    <Page title="Finanzielle Unabhängigkeit" subtitle="Vereinfachtes Modell – zeigt Größenordnungen, keine Garantie.">
+    <SubPage intro="Wie viel Kapital brauchst du, um von den Erträgen zu leben? Vereinfachtes Modell – zeigt Größenordnungen, keine Garantie.">
       <Card title="Annahmen">
         <div className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
           <Field label="Monatliche Ausgaben (heute)"><MoneyInput value={fi.monthlyExpenses} onChange={(v) => set({ monthlyExpenses: v ?? 0 })} /></Field>
@@ -92,6 +92,6 @@ export default function Independence() {
       </Card>
       <Note>Vereinfachungen: konstante Rendite und Inflation, Steuer als pauschaler Satz auf die gesamte Entnahme (tatsächlich nur auf den Gewinnanteil), keine Sozialversicherungsbeiträge, keine Rentenansprüche außer „sonstige Einkünfte“.</Note>
       <Disclaimer />
-    </Page>
+    </SubPage>
   )
 }

@@ -314,6 +314,8 @@ export interface Settings {
   basiszins: Record<string, number>
   backupReminderDays: number
   lastBackupAt?: string
+  /** backup reminder hidden until this date */
+  backupSnoozeUntil?: string
   hideAmounts: boolean
 }
 
