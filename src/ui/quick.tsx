@@ -10,6 +10,7 @@ import { Button, DateInput, Field, MoneyInput, Select, Sheet, TextInput, Toggle,
 import { runRecurring } from '../db/store'
 
 export interface QuickDraft {
+  kind?: 'expense' | 'income'
   categoryId?: ID
   date?: string
 }
@@ -24,6 +25,7 @@ export function openQuickExpense(d: QuickDraft = {}) {
   seq++
   emit()
 }
+export const openQuickIncome = (d: Omit<QuickDraft, 'kind'> = {}) => openQuickExpense({ ...d, kind: 'income' })
 const closeQuick = () => {
   current = null
   emit()
@@ -42,7 +44,8 @@ export function QuickExpenseHost() {
 function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => void }) {
   const db = useDB()
   const accounts = db.accounts.filter((a) => !a.archived && !isDepot(a) && a.kind !== 'liability')
-  const cats = db.categories.filter((c) => c.kind === 'expense')
+  const income = draft.kind === 'income'
+  const cats = db.categories.filter((c) => c.kind === (income ? 'income' : 'expense'))
   const [amount, setAmount] = useState<number | null>(null)
   const [date, setDate] = useState(draft.date ?? today())
   const [note, setNote] = useState('')
@@ -54,6 +57,15 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
     if (!ok) return
     const catLabel = cats.find((c) => c.id === categoryId)?.name ?? ''
     const name = note.trim() || catLabel
+    if (income) {
+      update((d) => void d.transactions.push({ id: uid('tx-'), type: 'income', date, amount: round2(amount!), accountId, category: categoryId, note: note.trim() || undefined, createdAt: new Date().toISOString() }))
+      toast(`Einnahme eingetragen: ${catLabel}`)
+      if (again) {
+        setAmount(null)
+        setNote('')
+      } else onClose()
+      return
+    }
     update((d) => {
       const fixId = monthly ? uid('fix-') : undefined
       if (fixId) d.fixedCosts.push({ id: fixId, name, amount: round2(amount!), categoryId, accountId, active: true, autoBook: true, dayOfMonth: Number(date.slice(8, 10)), bookedThrough: monthKey(date) })
@@ -71,7 +83,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
     <Sheet
       open
       onClose={onClose}
-      title="Ausgabe eintragen"
+      title={income ? 'Einnahme eintragen' : 'Ausgabe eintragen'}
       footer={
         <>
           <Button variant="ghost" onClick={() => save(true)} disabled={!ok}>
@@ -115,16 +127,16 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
           <Field label="Datum">
             <DateInput value={date} onChange={setDate} />
           </Field>
-          <Field label="Bezahlt von">
+          <Field label={income ? 'Auf Konto' : 'Bezahlt von'}>
             <Select value={accountId} onChange={setAccountId} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
           </Field>
         </div>
-        <Field label={monthly ? 'Name (z. B. Netflix, Miete)' : 'Wofür / Wo (optional)'}>
-          <TextInput value={note} onChange={setNote} placeholder="z. B. Rewe, Tanken, Netflix" />
+        <Field label={monthly ? 'Name (z. B. Netflix, Miete)' : income ? 'Von wem / wofür (optional)' : 'Wofür / Wo (optional)'}>
+          <TextInput value={note} onChange={setNote} placeholder={income ? 'z. B. Nebenjob, Geschenk, Rückzahlung' : 'z. B. Rewe, Tanken, Netflix'} />
         </Field>
-        <div className="rounded-xl border border-line px-3 py-2">
+        {!income && <div className="rounded-xl border border-line px-3 py-2">
           <Toggle checked={monthly} onChange={setMonthly} label="↻ Jeden Monat wiederholen" hint={monthly ? `Wird ab jetzt jeden Monat am ${Number(date.slice(8, 10))}. automatisch eingetragen – z. B. Miete oder Abos. Stoppen unter Ausgaben › Budget › Fixkosten.` : 'Für Miete, Abos & Co. – dann musst du es nur einmal eintragen.'} />
-        </div>
+        </div>}
         <button type="submit" className="hidden" />
       </form>
     </Sheet>

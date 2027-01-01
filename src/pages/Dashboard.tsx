@@ -11,22 +11,23 @@ import { decompose, history, RANGES, rangeStart, totalsAt, type Range } from '..
 import { axisProps, C, eurTick, Legend, TipBox } from '../ui/charts'
 import { NavIcon } from '../ui/icons'
 import { Badge, Button, Card, Grid, Money, Note, Page, Pct, Progress, Row, Segmented, cx } from '../ui/kit'
-import { openQuickExpense } from '../ui/quick'
+import { openQuickExpense, openQuickIncome } from '../ui/quick'
 import { go } from '../ui/router'
 
-function Action({ icon, label, sub, onClick, primary }: { icon: ReactNode; label: string; sub?: ReactNode; onClick: () => void; primary?: boolean }) {
+function Action({ icon, label, sub, onClick, primary, wide, pos }: { icon: ReactNode; label: string; sub?: ReactNode; onClick: () => void; primary?: boolean; wide?: boolean; pos?: boolean }) {
   return (
     <button
       onClick={onClick}
       className={cx(
-        'flex min-h-[64px] flex-col items-start gap-2 rounded-[var(--radius-card)] border p-3 text-left transition-colors sm:flex-row sm:items-center sm:gap-3 sm:px-4',
+        'flex min-h-[60px] rounded-[var(--radius-card)] border text-left transition-colors',
+        wide ? 'flex-row items-center gap-3 px-4 py-3' : 'flex-col items-start gap-2 p-3 xl:flex-row xl:items-center xl:gap-3 xl:px-4',
         primary ? 'border-gold/50 bg-gold/10 hover:bg-gold/15' : 'border-line bg-surface hover:border-line-strong',
       )}
     >
-      <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', primary ? 'bg-gold text-[#16130c]' : 'bg-surface-2 text-gold')}>{icon}</span>
+      <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', primary ? 'bg-gold text-[#16130c]' : pos ? 'bg-pos/15 text-pos' : 'bg-surface-2 text-gold')}>{icon}</span>
       <span className="min-w-0">
         <span className="block text-[13.5px] font-medium leading-snug text-ink">{label}</span>
-        {sub && <span className="hidden truncate text-xs text-faint sm:block">{sub}</span>}
+        {sub && <span className={cx('truncate text-xs text-faint', wide ? 'block' : 'hidden xl:block')}>{sub}</span>}
       </span>
     </button>
   )
@@ -125,11 +126,16 @@ export default function Dashboard() {
       </Card>
 
       {/* quick actions */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Action primary icon={<NavIcon id="plus" />} label="Ausgabe eintragen" sub="Betrag und Kategorie" onClick={() => openQuickExpense()} />
-        <Action icon={<NavIcon id="cashflow" />} label="Ausgaben-Tabelle" sub={`${fmtMonth(k)} nach Kategorien`} onClick={() => go('cashflow', 'tabelle')} />
-        <Action icon={<NavIcon id="konten" />} label="Kontostände aktualisieren" sub="Stand aus der Banking-App übernehmen" onClick={() => go('konten')} />
-        <Action icon={<NavIcon id="prognose" />} label={booked ? 'Sparrate gebucht' : 'Sparrate buchen'} sub={phase?.name ?? 'Sparplan'} onClick={() => go('prognose', 'sparplan')} />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <div className="grid grid-cols-1 gap-3">
+          <Action wide pos icon={<NavIcon id="plus" />} label="Einnahme eintragen" sub="z. B. Nebenjob, Geschenk, Rückzahlung" onClick={() => openQuickIncome()} />
+          <Action wide primary icon={<NavIcon id="plus" />} label="Ausgabe eintragen" sub="Betrag und Kategorie" onClick={() => openQuickExpense()} />
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <Action icon={<NavIcon id="cashflow" />} label="Ausgaben-Tabelle" sub={`${fmtMonth(k)} nach Kategorien`} onClick={() => go('cashflow', 'tabelle')} />
+          <Action icon={<NavIcon id="konten" />} label="Kontostände" sub="aus der Banking-App übernehmen" onClick={() => go('konten')} />
+          <Action icon={<NavIcon id="prognose" />} label={booked ? 'Sparrate gebucht' : 'Sparrate buchen'} sub={phase?.name ?? 'Sparplan'} onClick={() => go('prognose', 'sparplan')} />
+        </div>
       </div>
 
       <Grid cols="lg:grid-cols-[1.25fr_1fr]">
