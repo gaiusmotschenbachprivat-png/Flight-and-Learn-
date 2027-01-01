@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body {
   margin: 0; height: 100%; overflow: hidden; background: #000;
   overscroll-behavior: none; touch-action: manipulation;
@@ -41,7 +42,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: transform var(--feed, 90ms) cubic-bezier(.25,.8,.3,1);
   box-shadow: 0 -2px 30px rgba(0,0,0,.35);
   overflow: hidden;
-  cursor: text; touch-action: none;
+  cursor: text;
 }
 #paper.flat { border-radius: 6px 6px 0 0; }
 .paper-tex { position: absolute; inset: 0; background-image: var(--tex); background-size: 520px; opacity: var(--tex-o, 1); pointer-events: none; }
@@ -187,11 +188,21 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #app.night .roundbtn { background: #24201b; border: 1px solid rgba(200,180,140,.35); }
 #app.night .roundbtn span { background: var(--green); box-shadow: 0 0 4px rgba(169,214,158,.6); }
 
-#input {
-  position: absolute; left: 0; top: 0; width: 2px; height: 22px; opacity: 0; border: 0; padding: 0; margin: 0;
-  font-size: 16px; resize: none; color: transparent; background: transparent; caret-color: transparent;
-  white-space: pre; overflow: hidden; z-index: -1; -webkit-user-select: text; user-select: text;
+/* Echtes Textfeld, durchsichtig und deckungsgleich über den Typen: Tippen, Markieren, Kopieren & Einfügen macht das Gerät selbst */
+#input, #mirror {
+  font-family: 'Courier Prime', 'Courier New', monospace; font-weight: 400; letter-spacing: 0; word-spacing: 0; text-indent: 0; text-transform: none;
+  font-variant-ligatures: none; font-kerning: none; font-feature-settings: 'liga' 0, 'kern' 0; tab-size: 4;
+  white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word; word-break: normal; line-break: auto; hyphens: none;
+  padding: 0; margin: 0; border: 0;
 }
+#input {
+  position: absolute; left: 0; top: 0; z-index: 6; display: block;
+  -webkit-appearance: none; appearance: none; border-radius: 0; outline: none; resize: none; overflow: hidden;
+  background: transparent; color: transparent; -webkit-text-fill-color: transparent; caret-color: transparent;
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: manipulation; cursor: text;
+}
+#input::selection { background: rgba(45,85,190,.24); color: transparent; -webkit-text-fill-color: transparent; }
+#mirror { position: fixed; left: -20000px; top: 0; visibility: hidden; pointer-events: none; contain: layout style; }
 
 /* ---------- Panels ---------- */
 .panel {
