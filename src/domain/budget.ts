@@ -191,6 +191,21 @@ export interface ExpenseTable {
   rowTotal: (rowId: string) => number
   monthExpenses: (k: MonthKey) => number
   monthSaved: (k: MonthKey) => number
+  /** spending of a month split into fixed costs and variable spending, each against its plan */
+  breakdown: (k: MonthKey) => MonthBreakdown
+}
+
+export interface MonthBreakdown {
+  fixed: { spent: number; plan: number; lines: { name: string; amount: number; booked: boolean }[] }
+  variable: { spent: number; plan: number }
+  saved: number
+}
+
+/** A booking counts as fixed cost when it came from a monthly fixed cost, or its category only has fixed costs (no budget). */
+export function isFixedSpend(db: WealthDB, t: Transaction): boolean {
+  if (t.recurringId) return true
+  if (!t.category) return false
+  return db.fixedCosts.some((f) => f.active && f.categoryId === t.category) && !db.budgets.some((b) => b.categoryId === t.category)
 }
 
 export function expenseTable(db: WealthDB, months: MonthKey[]): ExpenseTable {
@@ -219,6 +234,31 @@ export function expenseTable(db: WealthDB, months: MonthKey[]): ExpenseTable {
     rowTotal: (id) => round2(months.reduce((s, k) => s + (cells[id]?.[k] ?? 0), 0)),
     monthExpenses: (k) => sumMonth(k, false),
     monthSaved: (k) => sumMonth(k, true),
+    breakdown: (k) => {
+      let fixedSpent = 0
+      let varSpent = 0
+      const fixedTx: Transaction[] = []
+      for (const [id, m] of Object.entries(items)) {
+        if (saveIds.has(id)) continue
+        for (const t of m[k] ?? []) {
+          if (isFixedSpend(db, t)) {
+            fixedSpent += rowAmount(t)
+            fixedTx.push(t)
+          } else varSpent += rowAmount(t)
+        }
+      }
+      const active = db.fixedCosts.filter((f) => f.active)
+      const lines = active.map((f) => ({
+        name: f.name,
+        amount: f.amount,
+        booked: fixedTx.some((t) => t.recurringId === f.id || (t.category === f.categoryId && Math.abs(t.amount - f.amount) < 0.01)),
+      }))
+      return {
+        fixed: { spent: round2(fixedSpent), plan: round2(active.reduce((a, f) => a + f.amount, 0)), lines },
+        variable: { spent: round2(varSpent), plan: round2(db.budgets.reduce((a, b) => a + b.amount, 0)) },
+        saved: sumMonth(k, true),
+      }
+    },
   }
 }
 

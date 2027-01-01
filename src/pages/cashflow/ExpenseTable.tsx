@@ -10,6 +10,8 @@ import { expenseTable, SAVE_ROWS } from '../../domain/budget'
 import { blankTx } from '../../ui/forms'
 import { openQuickExpense } from '../../ui/quick'
 import { BudgetSheet } from '../../ui/budgetSheet'
+import { MonthSplit } from '../../ui/monthSplit'
+import { allocationFor, realContext } from '../../domain/savingsPlan'
 import { go } from '../../ui/router'
 import { Button, Card, Field, Money, MoneyInput, Progress, Segmented, Sheet, TextInput, cx, toast, useConfirm } from '../../ui/kit'
 
@@ -69,9 +71,9 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
       toast('Eintrag gelöscht')
     })
 
+  const investPlan = useMemo(() => allocationFor(db, realContext(db)).total, [db])
   const autoCount = db.fixedCosts.filter((f) => f.active && f.autoBook).length
   const monthTotal = table.monthExpenses(k)
-  const monthPlan = round2(cats.reduce((s, c) => s + (table.plan[c.id] ?? 0), 0))
   const yearTotal = round2(months.reduce((s, m) => s + table.monthExpenses(m), 0))
   const passed = months.filter((m) => m <= monthKey(today())).length || 1
 
@@ -154,25 +156,8 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
 
       {mode === 'month' ? (
         <>
-          <Card>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <div className="text-[11.5px] uppercase tracking-[0.06em] text-faint">Ausgegeben im {fmtMonth(k)}</div>
-                <div className="num mt-1 text-2xl font-semibold"><Money v={monthTotal} /></div>
-                <div className="text-xs text-faint">{monthPlan > 0 ? <>von <Money v={monthPlan} /> geplant</> : 'kein Budget geplant'}</div>
-              </div>
-              {monthPlan > 0 && (
-                <div className="text-right">
-                  <div className={cx('num text-lg font-semibold', monthPlan < monthTotal ? 'text-neg' : 'text-pos')}><Money v={Math.abs(monthPlan - monthTotal)} /></div>
-                  <div className="text-xs text-faint">{monthPlan >= monthTotal ? 'noch übrig' : 'über Plan'}</div>
-                </div>
-              )}
-            </div>
-            {monthPlan > 0 && <Progress value={Math.min(1, monthTotal / monthPlan)} tone={monthPlan < monthTotal ? 'neg' : 'gold'} className="mt-3" />}
-            <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[13px]">
-              <span className="text-muted">Gespart & investiert <span className="text-faint">(keine Ausgabe)</span></span>
-              <Money v={table.monthSaved(k)} className="font-medium text-pos" />
-            </div>
+          <Card title={`Monat ${fmtMonth(k)}`}>
+            <MonthSplit b={table.breakdown(k)} investPlan={investPlan} />
           </Card>
 
           <Card title="Ausgaben nach Kategorie" sub="+ trägt etwas ein · Zeile antippen zeigt Einträge und Budget" action={<Button size="sm" variant="ghost" onClick={() => setNewCat(true)}>+ Kategorie</Button>}>

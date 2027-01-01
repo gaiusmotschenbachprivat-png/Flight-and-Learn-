@@ -67,8 +67,14 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
       return
     }
     update((d) => {
-      const fixId = monthly ? uid('fix-') : undefined
-      if (fixId) d.fixedCosts.push({ id: fixId, name, amount: round2(amount!), categoryId, accountId, active: true, autoBook: true, dayOfMonth: Number(date.slice(8, 10)), bookedThrough: monthKey(date) })
+      let fixId: string | undefined
+      if (monthly) {
+        const same = d.fixedCosts.find((f) => f.categoryId === categoryId && (Math.abs(f.amount - round2(amount!)) < 0.01 || f.name.trim().toLowerCase() === name.toLowerCase()))
+        const v = { name, amount: round2(amount!), categoryId, accountId, active: true, autoBook: true, dayOfMonth: Number(date.slice(8, 10)), bookedThrough: monthKey(date) }
+        if (same) Object.assign(same, v) // e.g. "Miete" already planned as fixed cost → just switch it to automatic
+        else d.fixedCosts.push({ id: uid('fix-'), ...v })
+        fixId = same?.id ?? d.fixedCosts[d.fixedCosts.length - 1].id
+      }
       d.transactions.push({ id: uid('tx-'), type: 'expense', date, amount: round2(amount!), accountId, category: categoryId, note: monthly ? undefined : note.trim() || undefined, counterparty: monthly ? name : undefined, recurringId: fixId, createdAt: new Date().toISOString() })
     })
     const caught = monthly ? runRecurring().length : 0

@@ -4,7 +4,7 @@ import { decodeBytes, detectDelimiter, findHeader, parseCSV, toCSV } from '../li
 import { applyImport, autoMapping, buildCandidates, guessPreset } from './importers'
 import { totalsAt } from './wealth'
 import { bookRecurring, bookingDate, dueRecurring, initialBookedThrough } from './recurring'
-import { setBudget } from './budget'
+import { expenseTable, setBudget } from './budget'
 
 const db0 = () => initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 })
 
@@ -155,5 +155,19 @@ describe('category budgets', () => {
     expect(db.budgets.filter((b) => b.categoryId === 'cat-subs')).toHaveLength(1)
     setBudget(db, 'cat-subs', null)
     expect(db.budgets.some((b) => b.categoryId === 'cat-subs')).toBe(false)
+  })
+})
+
+describe('month breakdown', () => {
+  it('splits fixed costs, variable spending and saving', () => {
+    const db = db0()
+    bookRecurring(db, '2027-01-01')
+    db.transactions.push({ id: 'food', type: 'expense', date: '2027-01-05', amount: 40, accountId: IDS.giro, category: 'cat-food', createdAt: '' })
+    db.transactions.push({ id: 'sav', type: 'transfer', date: '2027-01-06', amount: 250, accountId: IDS.giro, toAccountId: IDS.trCash, createdAt: '' })
+    const b = expenseTable(db, ['2027-01']).breakdown('2027-01')
+    expect(b.fixed).toMatchObject({ spent: 607.98, plan: 607.98 })
+    expect(b.fixed.lines.every((l) => l.booked)).toBe(true)
+    expect(b.variable).toEqual({ spent: 40, plan: 350 })
+    expect(b.saved).toBe(250)
   })
 })

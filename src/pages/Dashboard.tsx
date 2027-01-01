@@ -12,6 +12,7 @@ import { axisProps, C, eurTick, Legend, TipBox } from '../ui/charts'
 import { NavIcon } from '../ui/icons'
 import { Badge, Button, Card, Grid, Money, Note, Page, Pct, Progress, Row, Segmented, cx } from '../ui/kit'
 import { openQuickExpense, openQuickIncome } from '../ui/quick'
+import { MonthSplit } from '../ui/monthSplit'
 import { go } from '../ui/router'
 
 function Action({ icon, label, sub, onClick, primary, wide, pos }: { icon: ReactNode; label: string; sub?: ReactNode; onClick: () => void; primary?: boolean; wide?: boolean; pos?: boolean }) {
@@ -47,13 +48,10 @@ export default function Dashboard() {
   // this month
   const table = useMemo(() => expenseTable(db, [k]), [db, k])
   const cats = db.categories.filter((c) => c.kind === 'expense')
-  const spent = table.monthExpenses(k)
-  const planned = cats.reduce((s, c) => s + (table.plan[c.id] ?? 0), 0)
   const top = cats
     .map((c) => ({ c, v: table.cells[c.id]?.[k] ?? 0, plan: table.plan[c.id] ?? 0 }))
     .filter((x) => x.v > 0)
     .sort((a, b) => b.v - a.v)
-  const saved = table.monthSaved(k)
 
   // savings plan + goals
   const ctx = realContext(db, now)
@@ -141,20 +139,9 @@ export default function Dashboard() {
       <Grid cols="lg:grid-cols-[1.25fr_1fr]">
         {/* this month */}
         <Card title={`Ausgaben ${fmtMonth(k)}`} action={<Button size="sm" variant="ghost" onClick={() => go('cashflow', 'tabelle')}>Alle Kategorien</Button>}>
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <div className="num text-2xl font-semibold"><Money v={spent} /></div>
-              <div className="text-xs text-faint">{planned > 0 ? <>von <Money v={planned} /> geplant (Budgets + Fixkosten)</> : 'noch kein Budget geplant'}</div>
-            </div>
-            {planned > 0 && (
-              <div className="text-right">
-                <div className={cx('num text-sm font-medium', spent > planned ? 'text-neg' : 'text-pos')}><Money v={Math.abs(planned - spent)} /></div>
-                <div className="text-xs text-faint">{spent > planned ? 'über Plan' : 'noch übrig'}</div>
-              </div>
-            )}
-          </div>
-          {planned > 0 && <Progress value={Math.min(1, spent / planned)} tone={spent > planned ? 'neg' : 'gold'} className="mt-3" />}
-          <div className="mt-4">
+          <MonthSplit b={table.breakdown(k)} investPlan={alloc.total} />
+          <div className="mt-5 text-[11.5px] uppercase tracking-[0.06em] text-faint">Nach Kategorie</div>
+          <div className="mt-1">
             {top.length === 0 ? (
               <div className="rounded-xl border border-dashed border-line px-4 py-5 text-center">
                 <div className="text-sm text-ink-2">Diesen Monat noch nichts eingetragen.</div>
@@ -178,12 +165,6 @@ export default function Dashboard() {
               ))
             )}
           </div>
-          {saved > 0 && (
-            <div className="mt-3 flex items-center justify-between rounded-xl bg-pos/10 px-3 py-2 text-[13px]">
-              <span className="text-ink-2">Gespart & investiert</span>
-              <Money v={saved} className="font-medium text-pos" />
-            </div>
-          )}
         </Card>
 
         <div className="space-y-5 md:space-y-6">

@@ -86,6 +86,7 @@ export default function PlanTab() {
   const expenseCats = db.categories.filter((c) => c.kind === 'expense')
   const catName = (id: string) => db.categories.find((c) => c.id === id)?.name ?? '—'
   const budgetOf = (id: string) => db.budgets.find((b) => b.categoryId === id)?.amount ?? 0
+  const dupFixed = db.fixedCosts.filter((f, i, all) => f.active && all.some((g, j) => j < i && g.active && g.categoryId === f.categoryId && Math.abs(g.amount - f.amount) < 0.01))
   const manualFixed = db.fixedCosts.filter((f) => f.active && !f.autoBook)
 
   return (
@@ -124,6 +125,11 @@ export default function PlanTab() {
           {db.fixedCosts.map((f) => (
             <Line key={f.id} title={f.name} sub={`${catName(f.categoryId)}${!f.active ? ' · pausiert' : f.autoBook ? ` · ↻ automatisch am ${f.dayOfMonth ?? 1}.` : ' · nur geplant'}`} amount={f.amount} muted={!f.active} onClick={() => setEdit({ kind: 'fixed', ...f })} />
           ))}
+          {dupFixed.length > 0 && (
+            <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-[13px] text-ink-2">
+              Möglicherweise doppelt: {dupFixed.map((f) => `„${f.name}“`).join(', ')} – gleiche Kategorie und gleicher Betrag. Den überzähligen Eintrag antippen und „Entfernen“.
+            </div>
+          )}
           {manualFixed.length > 0 && (
             <div className="mt-3 rounded-xl border border-gold/30 bg-gold/5 p-3 text-[13px]">
               <div className="text-ink-2">{manualFixed.length === 1 ? `„${manualFixed[0].name}“ wird` : `${manualFixed.length} Fixkosten werden`} noch nicht automatisch gebucht.</div>
