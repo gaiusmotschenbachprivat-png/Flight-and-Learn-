@@ -295,3 +295,30 @@ describe('setup values', () => {
     expect(positionStats(next, deka, D0).gain).toBe(10)
   })
 })
+
+describe('expense table', () => {
+  it('sums expenses per category and month, keeps invest/saving separate', async () => {
+    const { expenseTable } = await import('./budget')
+    const db = structuredClone(initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 }))
+    const base = { createdAt: '2026-12-01T00:00:00Z', accountId: 'acc-giro' }
+    db.transactions.push(
+      { ...base, id: 't1', type: 'expense', date: '2026-12-03', amount: 42.5, category: 'cat-food' },
+      { ...base, id: 't2', type: 'expense', date: '2026-12-10', amount: 20, category: 'cat-food' },
+      { ...base, id: 't3', type: 'expense', date: '2026-11-10', amount: 60, category: 'cat-car' },
+      { ...base, id: 't4', type: 'expense', date: '2026-12-11', amount: 5, category: 'gone' },
+      { ...base, id: 't5', type: 'transfer', date: '2026-12-02', amount: 100, toAccountId: 'acc-trcash' },
+      { ...base, id: 't6', type: 'buy', date: '2026-12-05', amount: 150, fee: 1, accountId: 'acc-trdepot', cashAccountId: 'acc-trcash', positionId: 'pos-vwce', payer: 'self' },
+      { ...base, id: 't7', type: 'buy', date: '2026-12-05', amount: 25, accountId: 'acc-deka', positionId: 'pos-deka', payer: 'parents' },
+    )
+    const t = expenseTable(db, ['2026-11', '2026-12'])
+    expect(t.cells['cat-food']['2026-12']).toBe(62.5)
+    expect(t.items['cat-food']['2026-12'].map((x) => x.id)).toEqual(['t2', 't1'])
+    expect(t.cells['cat-other']['2026-12']).toBe(5)
+    expect(t.rowTotal('cat-car')).toBe(60)
+    expect(t.monthExpenses('2026-12')).toBe(67.5)
+    expect(t.cells['row-save']['2026-12']).toBe(100)
+    expect(t.cells['row-invest']['2026-12']).toBe(151)
+    expect(t.monthSaved('2026-12')).toBe(251)
+    expect(t.plan['cat-food']).toBeGreaterThan(0)
+  })
+})

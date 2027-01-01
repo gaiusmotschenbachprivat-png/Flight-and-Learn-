@@ -1,7 +1,8 @@
 // Monthly plan (Einnahmen – Fixkosten – Lebensbudget = Sparleistung) and actual figures.
-import type { Category, ISODate, WealthDB } from '../db/schema'
+import type { Category, ISODate, Transaction, WealthDB } from '../db/schema'
 import { addDays, addMonthKey, monthEnd, monthKey, monthRange, today, type MonthKey } from '../lib/dates'
 import { round2 } from '../lib/format'
+import { isDepot } from './ledger'
 import { flowsBetween } from './wealth'
 
 export interface MonthlyPlan {
@@ -151,4 +152,71 @@ export function budgetVsActual(db: WealthDB, k: MonthKey, ref: ISODate = today()
 export function lastMonths(n: number, ref: ISODate = today()): MonthKey[] {
   const end = monthKey(ref)
   return monthRange(addMonthKey(end, -(n - 1)), end)
+}
+
+// ---- expense table (categories × months) ------------------------------------------------------
+
+/** Pseudo rows below the expense categories: money put aside, not spent. */
+export const SAVE_ROWS = [
+  { id: 'row-invest', name: 'Invest (Wertpapierkäufe)' },
+  { id: 'row-save', name: 'Sparen (aufs Cash-/Tagesgeldkonto)' },
+] as const
+export type SaveRowId = (typeof SAVE_ROWS)[number]['id']
+
+/** Which table row a booking belongs to (null = not part of the expense table). */
+export function tableRowOf(db: WealthDB, t: Transaction): string | null {
+  if (t.type === 'expense') return t.category && db.categories.some((c) => c.id === t.category) ? t.category : 'cat-other'
+  if (t.type === 'buy' && t.payer !== 'parents') return 'row-invest'
+  if (t.type === 'transfer' && t.toAccountId) {
+    const from = db.accounts.find((a) => a.id === t.accountId)
+    const to = db.accounts.find((a) => a.id === t.toAccountId)
+    if (!from || !to) return null
+    if (isDepot(to) && !isDepot(from)) return 'row-invest'
+    if (from.kind === 'checking' && to.kind === 'cash') return 'row-save'
+  }
+  return null
+}
+
+const rowAmount = (t: Transaction) => t.amount + (t.type === 'buy' ? (t.fee ?? 0) : 0)
+
+export interface ExpenseTable {
+  months: MonthKey[]
+  /** rowId → month → sum */
+  cells: Record<string, Record<MonthKey, number>>
+  /** rowId → month → bookings (newest first) */
+  items: Record<string, Record<MonthKey, Transaction[]>>
+  /** planned monthly amount per expense category: budget + active fixed costs */
+  plan: Record<string, number>
+  rowTotal: (rowId: string) => number
+  monthExpenses: (k: MonthKey) => number
+  monthSaved: (k: MonthKey) => number
+}
+
+export function expenseTable(db: WealthDB, months: MonthKey[]): ExpenseTable {
+  const set = new Set(months)
+  const cells: ExpenseTable['cells'] = {}
+  const items: ExpenseTable['items'] = {}
+  for (const t of db.transactions) {
+    const k = monthKey(t.date)
+    if (!set.has(k)) continue
+    const row = tableRowOf(db, t)
+    if (!row) continue
+    ;(cells[row] ??= {})[k] = round2((cells[row][k] ?? 0) + rowAmount(t))
+    ;((items[row] ??= {})[k] ??= []).push(t)
+  }
+  for (const r of Object.values(items)) for (const list of Object.values(r)) list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt.localeCompare(a.createdAt)))
+  const plan: Record<string, number> = {}
+  for (const b of db.budgets) plan[b.categoryId] = round2((plan[b.categoryId] ?? 0) + b.amount)
+  for (const f of db.fixedCosts) if (f.active) plan[f.categoryId] = round2((plan[f.categoryId] ?? 0) + f.amount)
+  const saveIds = new Set<string>(SAVE_ROWS.map((r) => r.id))
+  const sumMonth = (k: MonthKey, save: boolean) => round2(Object.entries(cells).reduce((s, [id, m]) => (saveIds.has(id) === save ? s + (m[k] ?? 0) : s), 0))
+  return {
+    months,
+    cells,
+    items,
+    plan,
+    rowTotal: (id) => round2(months.reduce((s, k) => s + (cells[id]?.[k] ?? 0), 0)),
+    monthExpenses: (k) => sumMonth(k, false),
+    monthSaved: (k) => sumMonth(k, true),
+  }
 }

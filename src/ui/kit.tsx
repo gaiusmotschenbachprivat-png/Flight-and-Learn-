@@ -1,4 +1,5 @@
 // Design system primitives: cards, figures, inputs, sheets, tabs. Minimal, calm, dark.
+import { createPortal } from 'react-dom'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useStore } from '../db/store'
 import { fmtEUR, fmtEUR0, fmtPct, fmtPctSigned, fmtSigned, parseAmount } from '../lib/format'
@@ -341,7 +342,8 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
     }
   }, [open, onClose])
   if (!open) return null
-  return (
+  // portal: page animations create stacking contexts that would trap the sheet below the bottom nav
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
       <div className={cx('sheet-in relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-line-strong bg-surface sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
@@ -356,7 +358,8 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-thin">{children}</div>
         {footer && <div className="pb-safe flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -387,8 +390,8 @@ export function Toaster() {
   const [list, setList] = useState<ToastMsg[]>([])
   useEffect(() => {
     pushToast = (t) => {
-      setList((l) => [...l, t])
-      setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3800)
+      setList((l) => [...l.slice(-1), t])
+      setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3000)
     }
     return () => {
       pushToast = null

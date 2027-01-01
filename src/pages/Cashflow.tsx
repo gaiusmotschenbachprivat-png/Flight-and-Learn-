@@ -6,12 +6,13 @@ import { useSubTab } from '../ui/router'
 
 const Overview = lazy(() => import('./cashflow/Overview'))
 const Transactions = lazy(() => import('./cashflow/Transactions'))
+const ExpenseTable = lazy(() => import('./cashflow/ExpenseTable'))
 const PlanTab = lazy(() => import('./cashflow/Plan'))
 const Analysis = lazy(() => import('./cashflow/Analysis'))
 const Reserves = lazy(() => import('./cashflow/Reserves'))
 const Import = lazy(() => import('./cashflow/Import'))
 
-const TABS = ['uebersicht', 'buchungen', 'plan', 'analyse', 'ruecklagen', 'import'] as const
+const TABS = ['uebersicht', 'tabelle', 'buchungen', 'plan', 'analyse', 'ruecklagen', 'import'] as const
 type Tab = (typeof TABS)[number]
 
 export default function Cashflow() {
@@ -33,6 +34,7 @@ export default function Cashflow() {
         onChange={setTab}
         tabs={[
           { value: 'uebersicht', label: 'Übersicht' },
+          { value: 'tabelle', label: 'Ausgaben-Tabelle' },
           { value: 'buchungen', label: 'Buchungen', badge: unconfirmed },
           { value: 'plan', label: 'Plan & Budget' },
           { value: 'analyse', label: 'Analyse' },
@@ -42,6 +44,7 @@ export default function Cashflow() {
       />
       <Suspense fallback={<div className="min-h-[40vh]" />}>
         {tab === 'uebersicht' && <Overview onAdd={() => setTx(blankTx(db, 'expense'))} />}
+        {tab === 'tabelle' && <ExpenseTable onEditTx={setTx} />}
         {tab === 'buchungen' && <Transactions onEdit={setTx} />}
         {tab === 'plan' && <PlanTab />}
         {tab === 'analyse' && <Analysis />}
