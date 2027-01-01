@@ -127,7 +127,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="grid grid-cols-1 gap-3">
           <Action wide pos icon={<NavIcon id="plus" />} label="Einnahme eintragen" sub="z. B. Nebenjob, Geschenk, Rückzahlung" onClick={() => openQuickIncome()} />
-          <Action wide primary icon={<NavIcon id="plus" />} label="Ausgabe eintragen" sub="Betrag und Kategorie" onClick={() => openQuickExpense()} />
+          <Action wide primary icon={<NavIcon id="plus" />} label="Ausgabe eintragen" sub="einmalig oder jeden Monat (Miete, Abos)" onClick={() => openQuickExpense()} />
         </div>
         <div className="grid grid-cols-3 gap-3">
           <Action icon={<NavIcon id="cashflow" />} label="Ausgaben-Tabelle" sub={`${fmtMonth(k)} nach Kategorien`} onClick={() => go('cashflow', 'tabelle')} />

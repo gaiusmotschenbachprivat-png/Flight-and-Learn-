@@ -170,7 +170,10 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
               <span>Summe Ausgaben</span>
               <span className="num"><Money v={monthTotal} /></span>
             </div>
-            <button className="mt-3 flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left text-[13px] hover:bg-surface-2" onClick={() => go('cashflow', 'plan')}>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => openQuickExpense({ monthly: true, date: defaultDate(k) })}>↻ Monatliche Ausgabe einrichten</Button>
+            </div>
+            <button className="mt-2 flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left text-[13px] hover:bg-surface-2" onClick={() => go('cashflow', 'plan')}>
               <span className="min-w-0">
                 <span className="block text-ink-2"><span className="text-gold">↻</span> Monatliche Buchungen ({autoCount})</span>
                 <span className="block truncate text-xs text-faint">{autoCount ? db.fixedCosts.filter((f) => f.active && f.autoBook).map((f) => f.name).join(', ') : 'Miete, Abos & Co. automatisch jeden Monat eintragen'}</span>

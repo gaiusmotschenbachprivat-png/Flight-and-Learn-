@@ -6,11 +6,13 @@ import { monthKey, today } from '../lib/dates'
 import { round2 } from '../lib/format'
 import { uid } from '../lib/id'
 import { isDepot } from '../domain/ledger'
-import { Button, DateInput, Field, MoneyInput, Select, Sheet, TextInput, Toggle, cx, toast } from './kit'
+import { Button, DateInput, Field, MoneyInput, Select, Sheet, TextInput, cx, toast } from './kit'
 import { runRecurring } from '../db/store'
 
 export interface QuickDraft {
   kind?: 'expense' | 'income'
+  /** start with "Jeden Monat" selected */
+  monthly?: boolean
   categoryId?: ID
   date?: string
 }
@@ -50,7 +52,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
   const [date, setDate] = useState(draft.date ?? today())
   const [note, setNote] = useState('')
   const [categoryId, setCategoryId] = useState(draft.categoryId ?? '')
-  const [monthly, setMonthly] = useState(false)
+  const [monthly, setMonthly] = useState(!!draft.monthly)
   const [accountId, setAccountId] = useState(accounts.find((a) => a.kind === 'checking')?.id ?? accounts[0]?.id ?? '')
   const ok = !!amount && amount > 0 && !!accountId && !!date && !!categoryId
   const save = (again: boolean) => {
@@ -89,7 +91,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
     <Sheet
       open
       onClose={onClose}
-      title={income ? 'Einnahme eintragen' : 'Ausgabe eintragen'}
+      title={income ? 'Einnahme eintragen' : monthly ? 'Monatliche Ausgabe' : 'Ausgabe eintragen'}
       footer={
         <>
           <Button variant="ghost" onClick={() => save(true)} disabled={!ok}>
@@ -108,7 +110,16 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
           save(false)
         }}
       >
-        <Field label="Betrag">
+        {!income && (
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-2/60 p-1" role="radiogroup" aria-label="Wie oft?">
+            {[false, true].map((m) => (
+              <button key={String(m)} type="button" role="radio" aria-checked={monthly === m} onClick={() => setMonthly(m)} className={cx('h-9 rounded-lg text-[13.5px] font-medium transition-colors', monthly === m ? 'bg-surface-3 text-ink shadow-sm' : 'text-muted hover:text-ink')}>
+                {m ? '↻ Jeden Monat' : 'Einmalig'}
+              </button>
+            ))}
+          </div>
+        )}
+        <Field label={monthly ? 'Betrag pro Monat' : 'Betrag'}>
           <MoneyInput value={amount} onChange={setAmount} autoFocus />
         </Field>
         <div>
@@ -130,7 +141,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Datum">
+          <Field label={monthly ? 'Erste Buchung am' : 'Datum'}>
             <DateInput value={date} onChange={setDate} />
           </Field>
           <Field label={income ? 'Auf Konto' : 'Bezahlt von'}>
@@ -140,9 +151,11 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
         <Field label={monthly ? 'Name (z. B. Netflix, Miete)' : income ? 'Von wem / wofür (optional)' : 'Wofür / Wo (optional)'}>
           <TextInput value={note} onChange={setNote} placeholder={income ? 'z. B. Nebenjob, Geschenk, Rückzahlung' : 'z. B. Rewe, Tanken, Netflix'} />
         </Field>
-        {!income && <div className="rounded-xl border border-line px-3 py-2">
-          <Toggle checked={monthly} onChange={setMonthly} label="↻ Jeden Monat wiederholen" hint={monthly ? `Wird ab jetzt jeden Monat am ${Number(date.slice(8, 10))}. automatisch eingetragen – z. B. Miete oder Abos. Stoppen unter Ausgaben › Budget › Fixkosten.` : 'Für Miete, Abos & Co. – dann musst du es nur einmal eintragen.'} />
-        </div>}
+        {monthly && (
+          <div className="rounded-xl border border-gold/30 bg-gold/5 px-3 py-2.5 text-[12.5px] text-ink-2">
+            Wird ab jetzt <b>jeden Monat am {Number(date.slice(8, 10))}.</b> automatisch eingetragen (Tag = gewähltes Datum) und zählt als Fixkosten. Ändern oder stoppen unter Ausgaben › Budget › Fixkosten.
+          </div>
+        )}
         <button type="submit" className="hidden" />
       </form>
     </Sheet>
