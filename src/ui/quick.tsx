@@ -59,28 +59,22 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
     if (!ok) return
     const catLabel = cats.find((c) => c.id === categoryId)?.name ?? ''
     const name = note.trim() || catLabel
-    if (income) {
-      update((d) => void d.transactions.push({ id: uid('tx-'), type: 'income', date, amount: round2(amount!), accountId, category: categoryId, note: note.trim() || undefined, createdAt: new Date().toISOString() }))
-      toast(`Einnahme eingetragen: ${catLabel}`)
-      if (again) {
-        setAmount(null)
-        setNote('')
-      } else onClose()
-      return
-    }
+    const type = income ? 'income' : 'expense'
     update((d) => {
-      let fixId: string | undefined
+      let recurringId: string | undefined
       if (monthly) {
-        const same = d.fixedCosts.find((f) => f.categoryId === categoryId && (Math.abs(f.amount - round2(amount!)) < 0.01 || f.name.trim().toLowerCase() === name.toLowerCase()))
-        const v = { name, amount: round2(amount!), categoryId, accountId, active: true, autoBook: true, dayOfMonth: Number(date.slice(8, 10)), bookedThrough: monthKey(date) }
-        if (same) Object.assign(same, v) // e.g. "Miete" already planned as fixed cost → just switch it to automatic
-        else d.fixedCosts.push({ id: uid('fix-'), ...v })
-        fixId = same?.id ?? d.fixedCosts[d.fixedCosts.length - 1].id
+        const list = (income ? d.incomes : d.fixedCosts) as { id: string; name: string; amount: number; categoryId: string }[]
+        const same = list.find((f) => f.categoryId === categoryId && (Math.abs(f.amount - round2(amount!)) < 0.01 || f.name.trim().toLowerCase() === name.toLowerCase()))
+        const v = { name, amount: round2(amount!), categoryId, accountId, active: true, autoBook: true, every: 1, startMonth: monthKey(date), dayOfMonth: Number(date.slice(8, 10)), bookedThrough: monthKey(date) }
+        // the same entry already exists (e.g. "Miete") → update it instead of creating a duplicate
+        if (same) Object.assign(same, v)
+        else list.push({ id: uid(income ? 'inc-' : 'fix-'), ...v })
+        recurringId = same?.id ?? list[list.length - 1].id
       }
-      d.transactions.push({ id: uid('tx-'), type: 'expense', date, amount: round2(amount!), accountId, category: categoryId, note: monthly ? undefined : note.trim() || undefined, counterparty: monthly ? name : undefined, recurringId: fixId, createdAt: new Date().toISOString() })
+      d.transactions.push({ id: uid('tx-'), type, date, amount: round2(amount!), accountId, category: categoryId, note: monthly ? undefined : note.trim() || undefined, counterparty: monthly ? name : undefined, recurringId, createdAt: new Date().toISOString() })
     })
     const caught = monthly ? runRecurring().length : 0
-    toast(monthly ? `„${name}“ wird jetzt jeden Monat am ${Number(date.slice(8, 10))}. eingetragen${caught ? ` (+${caught} nachgetragen)` : ''}` : `Eingetragen: ${catLabel}`)
+    toast(monthly ? `„${name}“ kommt jetzt jeden Monat am ${Number(date.slice(8, 10))}.${caught ? ` (+${caught} nachgetragen)` : ''}` : `${income ? 'Einnahme' : 'Ausgabe'} eingetragen: ${name}`)
     if (again) {
       setAmount(null)
       setNote('')
@@ -91,7 +85,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
     <Sheet
       open
       onClose={onClose}
-      title={income ? 'Einnahme eintragen' : monthly ? 'Monatliche Ausgabe' : 'Ausgabe eintragen'}
+      title={income ? (monthly ? 'Monatliche Einnahme' : 'Einnahme eintragen') : monthly ? 'Monatliche Ausgabe' : 'Ausgabe eintragen'}
       footer={
         <>
           <Button variant="ghost" onClick={() => save(true)} disabled={!ok}>
@@ -110,7 +104,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
           save(false)
         }}
       >
-        {!income && (
+        {(
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-2/60 p-1" role="radiogroup" aria-label="Wie oft?">
             {[false, true].map((m) => (
               <button key={String(m)} type="button" role="radio" aria-checked={monthly === m} onClick={() => setMonthly(m)} className={cx('h-9 rounded-lg text-[13.5px] font-medium transition-colors', monthly === m ? 'bg-surface-3 text-ink shadow-sm' : 'text-muted hover:text-ink')}>
@@ -148,12 +142,12 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
             <Select value={accountId} onChange={setAccountId} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
           </Field>
         </div>
-        <Field label={monthly ? 'Name (z. B. Netflix, Miete)' : income ? 'Von wem / wofür (optional)' : 'Wofür / Wo (optional)'}>
+        <Field label={monthly ? (income ? 'Name (z. B. BAföG, Gehalt)' : 'Name (z. B. Miete, Netflix)') : income ? 'Von wem / wofür (optional)' : 'Wofür / Wo (optional)'}>
           <TextInput value={note} onChange={setNote} placeholder={income ? 'z. B. Nebenjob, Geschenk, Rückzahlung' : 'z. B. Rewe, Tanken, Netflix'} />
         </Field>
         {monthly && (
           <div className="rounded-xl border border-gold/30 bg-gold/5 px-3 py-2.5 text-[12.5px] text-ink-2">
-            Wird ab jetzt <b>jeden Monat am {Number(date.slice(8, 10))}.</b> automatisch eingetragen (Tag = gewähltes Datum) Ändern oder stoppen unter Ausgaben › Regelmäßig.
+            Wird ab jetzt <b>jeden Monat am {Number(date.slice(8, 10))}.</b> automatisch eingetragen (Tag = gewähltes Datum). Ändern oder stoppen unter Einnahmen & Ausgaben › Regelmäßig.
           </div>
         )}
         <button type="submit" className="hidden" />

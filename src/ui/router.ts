@@ -5,7 +5,7 @@ export type RouteId = 'dashboard' | 'konten' | 'cashflow' | 'investments' | 'pro
 
 export const ROUTES: { id: RouteId; label: string; short: string }[] = [
   { id: 'dashboard', label: 'Übersicht', short: 'Übersicht' },
-  { id: 'cashflow', label: 'Ausgaben & Budget', short: 'Ausgaben' },
+  { id: 'cashflow', label: 'Einnahmen & Ausgaben', short: 'Ein & Aus' },
   { id: 'konten', label: 'Konten', short: 'Konten' },
   { id: 'investments', label: 'Investments', short: 'Invest' },
   { id: 'prognose', label: 'Planung & Ziele', short: 'Planung' },

@@ -4,7 +4,7 @@ import { addDays, diffDays, today, weekday } from '../lib/dates'
 import { fmtDateTime } from '../lib/format'
 import { Logo, NavIcon } from './icons'
 import { cx, Sheet } from './kit'
-import { openQuickExpense, QuickExpenseHost } from './quick'
+import { openQuickExpense, openQuickIncome, QuickExpenseHost } from './quick'
 import { go, ROUTES, type RouteId } from './router'
 
 const MOBILE_MAIN: RouteId[] = ['dashboard', 'cashflow', 'konten', 'investments']
@@ -56,7 +56,10 @@ export function Shell({ route, children }: { route: RouteId; children: ReactNode
             <div className="text-[11px] text-faint">Privates Vermögens-Cockpit</div>
           </div>
         </div>
-        <div className="px-3 pb-4">
+        <div className="space-y-2 px-3 pb-4">
+          <button onClick={() => openQuickIncome()} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-pos/40 bg-pos/10 text-sm font-semibold text-pos hover:bg-pos/15">
+            <NavIcon id="plus" /> Einnahme eintragen
+          </button>
           <button onClick={() => openQuickExpense()} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-gold text-sm font-semibold text-[#16130c] hover:bg-gold-soft">
             <NavIcon id="plus" /> Ausgabe eintragen
           </button>

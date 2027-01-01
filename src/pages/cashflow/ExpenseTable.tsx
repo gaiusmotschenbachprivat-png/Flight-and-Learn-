@@ -66,7 +66,7 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
     openQuickExpense({ categoryId: rowId, date })
   }
   const remove = (t: Transaction) =>
-    confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?${t.recurringId ? ' Die monatliche Buchung selbst läuft weiter (stoppen unter Ausgaben › Regelmäßig).' : ''}`, () => {
+    confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?${t.recurringId ? ' Die monatliche Buchung selbst läuft weiter (stoppen unter Einnahmen & Ausgaben › Regelmäßig).' : ''}`, () => {
       update((d) => void (d.transactions = d.transactions.filter((x) => x.id !== t.id)))
       toast('Eintrag gelöscht')
     })

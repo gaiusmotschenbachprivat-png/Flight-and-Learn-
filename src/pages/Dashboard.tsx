@@ -130,7 +130,7 @@ export default function Dashboard() {
           <Action wide primary icon={<NavIcon id="plus" />} label="Ausgabe eintragen" sub="einmalig oder jeden Monat (Miete, Abos)" onClick={() => openQuickExpense()} />
         </div>
         <div className="grid grid-cols-3 gap-3">
-          <Action icon={<NavIcon id="cashflow" />} label="Ausgaben-Tabelle" sub={`${fmtMonth(k)} nach Kategorien`} onClick={() => go('cashflow', 'tabelle')} />
+          <Action icon={<NavIcon id="cashflow" />} label="Alle Ein- & Ausgaben" sub={`${fmtMonth(k)} auf einen Blick`} onClick={() => go('cashflow', 'monat')} />
           <Action icon={<NavIcon id="konten" />} label="Kontostände" sub="aus der Banking-App übernehmen" onClick={() => go('konten')} />
           <Action icon={<NavIcon id="prognose" />} label={booked ? 'Sparrate gebucht' : 'Sparrate buchen'} sub={phase?.name ?? 'Sparplan'} onClick={() => go('prognose', 'sparplan')} />
         </div>
