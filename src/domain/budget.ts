@@ -2,6 +2,7 @@
 import type { Category, ISODate, Transaction, WealthDB } from '../db/schema'
 import { addDays, addMonthKey, monthEnd, monthKey, monthRange, today, type MonthKey } from '../lib/dates'
 import { round2 } from '../lib/format'
+import { uid } from '../lib/id'
 import { isDepot } from './ledger'
 import { flowsBetween } from './wealth'
 
@@ -219,4 +220,13 @@ export function expenseTable(db: WealthDB, months: MonthKey[]): ExpenseTable {
     monthExpenses: (k) => sumMonth(k, false),
     monthSaved: (k) => sumMonth(k, true),
   }
+}
+
+/** Sets (amount > 0) or removes (null/0) the variable monthly budget of a category in a draft. */
+export function setBudget(d: WealthDB, categoryId: string, amount: number | null) {
+  const v = amount && amount > 0 ? round2(amount) : 0
+  const b = d.budgets.find((x) => x.categoryId === categoryId)
+  if (!v) d.budgets = d.budgets.filter((x) => x.categoryId !== categoryId)
+  else if (b) b.amount = v
+  else d.budgets.push({ id: uid('bud-'), categoryId, amount: v })
 }

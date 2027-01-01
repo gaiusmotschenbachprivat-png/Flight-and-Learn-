@@ -179,6 +179,8 @@ export interface Candidate {
   status: CandidateStatus
   message?: string
   include: boolean
+  /** id of an automatic monthly booking that this imported line replaces */
+  replaces?: ID
 }
 
 export interface BuildOptions {
@@ -383,6 +385,13 @@ export function buildCandidates(db: WealthDB, o: BuildOptions): Candidate[] {
       st = 'duplicate'
       msg = 'Bereits importiert'
     } else {
+      const auto = findRecurringTwin(db, tx)
+      if (auto) {
+        msg = `Ersetzt die automatische Monatsbuchung „${auto.counterparty ?? ''}“ vom ${fmtD(auto.date)}`
+        if (!tx.category || tx.suggested) tx = { ...tx, category: auto.category, suggested: false }
+        out.push({ key: `${line}-${out.length}`, line, tx, status: 'new', message: msg, include: true, replaces: auto.id })
+        return
+      }
       const dup = findCounterpart(db, tx)
       if (dup) {
         st = dup.exact ? 'duplicate' : 'possibleDuplicate'
@@ -392,6 +401,12 @@ export function buildCandidates(db: WealthDB, o: BuildOptions): Candidate[] {
     push(tx, st, msg)
   })
   return out
+}
+
+/** An automatic monthly booking (rent, subscription) that the bank line is the real version of. */
+export function findRecurringTwin(db: WealthDB, tx: Transaction): Transaction | null {
+  if (tx.type !== 'expense') return null
+  return db.transactions.find((t) => t.recurringId && !t.importHash && t.type === 'expense' && t.accountId === tx.accountId && Math.abs(t.amount - tx.amount) < 0.01 && Math.abs(diffDays(t.date, tx.date)) <= 7) ?? null
 }
 
 /** Looks for an already stored booking that represents the same money movement. */
@@ -427,6 +442,7 @@ export function applyImport(draft: WealthDB, accountId: ID, candidates: Candidat
   let to: ISODate | null = null
   for (const c of chosen) {
     if (c.tx.importHash && hashes.has(c.tx.importHash)) continue
+    if (c.replaces) draft.transactions = draft.transactions.filter((t) => t.id !== c.replaces)
     draft.transactions.push({ ...c.tx, id: c.tx.id || uid('tx-') })
     if (c.tx.importHash) hashes.add(c.tx.importHash)
     added++

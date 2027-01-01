@@ -9,6 +9,8 @@ import { uid } from '../../lib/id'
 import { expenseTable, SAVE_ROWS } from '../../domain/budget'
 import { blankTx } from '../../ui/forms'
 import { openQuickExpense } from '../../ui/quick'
+import { BudgetSheet } from '../../ui/budgetSheet'
+import { go } from '../../ui/router'
 import { Button, Card, Field, Money, MoneyInput, Progress, Segmented, Sheet, TextInput, cx, toast, useConfirm } from '../../ui/kit'
 
 type TxDraft = ReturnType<typeof blankTx>
@@ -44,6 +46,7 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
   const [k, setK] = useState<MonthKey>(monthKey(today()))
   const [open, setOpen] = useState<string | null>(null)
   const [newCat, setNewCat] = useState(false)
+  const [budgetFor, setBudgetFor] = useState<string | null>(null)
 
   const months = useMemo(() => (mode === 'year' ? monthRange(`${k.slice(0, 4)}-01`, `${k.slice(0, 4)}-12`) : [k]), [mode, k])
   const table = useMemo(() => expenseTable(db, months), [db, months])
@@ -61,11 +64,12 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
     openQuickExpense({ categoryId: rowId, date })
   }
   const remove = (t: Transaction) =>
-    confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?`, () => {
+    confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?${t.recurringId ? ' Die monatliche Buchung selbst läuft weiter (stoppen unter Budget › Fixkosten).' : ''}`, () => {
       update((d) => void (d.transactions = d.transactions.filter((x) => x.id !== t.id)))
       toast('Eintrag gelöscht')
     })
 
+  const autoCount = db.fixedCosts.filter((f) => f.active && f.autoBook).length
   const monthTotal = table.monthExpenses(k)
   const monthPlan = round2(cats.reduce((s, c) => s + (table.plan[c.id] ?? 0), 0))
   const yearTotal = round2(months.reduce((s, m) => s + table.monthExpenses(m), 0))
@@ -77,6 +81,8 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
     const list = table.items[id]?.[k] ?? []
     const isOpen = open === id
     const over = plan > 0 && spent > plan
+    const budget = db.budgets.find((b) => b.categoryId === id)?.amount ?? 0
+    const fixedHere = round2(db.fixedCosts.filter((f) => f.active && f.categoryId === id).reduce((a, f) => a + f.amount, 0))
     return (
       <div className="border-b border-line last:border-b-0">
         <div className="flex items-center gap-3 py-2.5">
@@ -109,7 +115,10 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
               <div key={t.id} className="flex items-center gap-1 rounded-lg text-[13px] hover:bg-surface-3/60">
                 <button className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left" onClick={() => onEditTx({ ...t })} aria-label="Eintrag bearbeiten">
                   <span className="num w-[70px] shrink-0 text-faint">{fmtDate(t.date)}</span>
-                  <span className="min-w-0 flex-1 truncate text-ink-2">{t.note || t.counterparty || '—'}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink-2">
+                    {t.recurringId && <span className="mr-1 text-gold" title="Monatliche Buchung">↻</span>}
+                    {t.note || t.counterparty || '—'}
+                  </span>
                   <span className="num shrink-0 text-ink">
                     <Money v={t.amount + (t.type === 'buy' ? (t.fee ?? 0) : 0)} />
                   </span>
@@ -119,6 +128,17 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
                 </button>
               </div>
             ))}
+            {!save && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 pt-2 text-[12.5px]">
+                <span className="text-faint">
+                  {budget ? <>Budget <Money v={budget} /> / Monat</> : 'Kein Budget festgelegt'}
+                  {fixedHere > 0 && <> · Fixkosten <Money v={fixedHere} /></>}
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setBudgetFor(id)}>
+                  {budget ? 'Budget ändern' : '+ Budget festlegen'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -155,7 +175,7 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
             </div>
           </Card>
 
-          <Card title="Ausgaben nach Kategorie" sub="+ trägt etwas ein · Zeile antippen zeigt die Einträge" action={<Button size="sm" variant="ghost" onClick={() => setNewCat(true)}>+ Kategorie</Button>}>
+          <Card title="Ausgaben nach Kategorie" sub="+ trägt etwas ein · Zeile antippen zeigt Einträge und Budget" action={<Button size="sm" variant="ghost" onClick={() => setNewCat(true)}>+ Kategorie</Button>}>
             <div>
               {cats.map((c) => (
                 <Row key={c.id} id={c.id} name={c.name} color={c.color} />
@@ -165,6 +185,13 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
               <span>Summe Ausgaben</span>
               <span className="num"><Money v={monthTotal} /></span>
             </div>
+            <button className="mt-3 flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left text-[13px] hover:bg-surface-2" onClick={() => go('cashflow', 'plan')}>
+              <span className="min-w-0">
+                <span className="block text-ink-2"><span className="text-gold">↻</span> Monatliche Buchungen ({autoCount})</span>
+                <span className="block truncate text-xs text-faint">{autoCount ? db.fixedCosts.filter((f) => f.active && f.autoBook).map((f) => f.name).join(', ') : 'Miete, Abos & Co. automatisch jeden Monat eintragen'}</span>
+              </span>
+              <span className="shrink-0 text-faint">Verwalten ›</span>
+            </button>
           </Card>
 
           <Card title="Sparen & Investieren" sub="Geld, das du zur Seite legst – getrennt von den Ausgaben.">
@@ -195,6 +222,7 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
       )}
 
       <NewCategory open={newCat} onClose={() => setNewCat(false)} />
+      {budgetFor && <BudgetSheet categoryId={budgetFor} onClose={() => setBudgetFor(null)} />}
       {confirm.ui}
     </div>
   )
@@ -297,7 +325,7 @@ function NewCategory({ open, onClose }: { open: boolean; onClose: () => void }) 
         <Field label="Name" error={clash ? 'Diese Kategorie gibt es schon.' : null}>
           <TextInput value={name} onChange={setName} autoFocus placeholder="z. B. Haustier, Geschenke" />
         </Field>
-        <Field label="Monatliches Budget (optional)" hint="Wird in „Plan & Budget“ als variables Budget geführt.">
+        <Field label="Monatliches Budget (optional)" hint="Lässt sich später jederzeit ändern.">
           <MoneyInput value={budget} onChange={setBudget} />
         </Field>
       </div>

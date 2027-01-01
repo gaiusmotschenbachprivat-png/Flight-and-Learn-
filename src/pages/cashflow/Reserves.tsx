@@ -104,7 +104,7 @@ function ReserveEditor({ initial, accounts, onClose, onDelete }: { initial: Part
               Entfernen
             </Button>
           )}
-          <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
+          <Button variant="ghost" className={initial.id ? 'hidden sm:inline-flex' : ''} onClick={onClose}>Abbrechen</Button>
           <Button variant="primary" disabled={!ok} onClick={save}>Speichern</Button>
         </>
       }

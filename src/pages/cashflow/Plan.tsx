@@ -1,11 +1,14 @@
 // Budget: monthly plan (incomes − fixed costs − variable budgets = savings). Lists to read, sheets to edit.
 import { useState, type ReactNode } from 'react'
-import type { ID } from '../../db/schema'
+import type { FixedCost, ID } from '../../db/schema'
 import { update, useDB } from '../../db/store'
 import { today } from '../../lib/dates'
 import { fmtDate, fmtPct, round2 } from '../../lib/format'
 import { uid } from '../../lib/id'
-import { monthlyPlan } from '../../domain/budget'
+import { monthlyPlan, setBudget } from '../../domain/budget'
+import { initialBookedThrough } from '../../domain/recurring'
+import { isDepot } from '../../domain/ledger'
+import { runRecurring } from '../../db/store'
 import { Badge, Button, Card, DateInput, Field, Grid, IconButton, Money, MoneyInput, Note, Row, Select, Sheet, TextInput, Toggle, cx, toast, useConfirm } from '../../ui/kit'
 
 const X = () => (
@@ -70,7 +73,7 @@ function Line({ title, sub, amount, muted, onClick, badge }: { title: ReactNode;
 
 type Edit =
   | { kind: 'income'; id?: ID; name: string; amount: number | null; categoryId: ID; active: boolean; activatedAt?: string; note?: string }
-  | { kind: 'fixed'; id?: ID; name: string; amount: number | null; categoryId: ID; active: boolean }
+  | { kind: 'fixed'; id?: ID; name: string; amount: number | null; categoryId: ID; active: boolean; autoBook?: boolean; dayOfMonth?: number; accountId?: ID }
   | { kind: 'budget'; id?: ID; categoryId: ID; amount: number | null }
 
 export default function PlanTab() {
@@ -78,10 +81,12 @@ export default function PlanTab() {
   const p = monthlyPlan(db)
   const confirm = useConfirm()
   const [edit, setEdit] = useState<Edit | null>(null)
-  const [newCat, setNewCat] = useState<{ id?: string; name: string; kind: 'income' | 'expense' } | null>(null)
+  const [newCat, setNewCat] = useState<{ id?: string; name: string; kind: 'income' | 'expense'; budget?: number | null } | null>(null)
   const incomeCats = db.categories.filter((c) => c.kind === 'income')
   const expenseCats = db.categories.filter((c) => c.kind === 'expense')
   const catName = (id: string) => db.categories.find((c) => c.id === id)?.name ?? '—'
+  const budgetOf = (id: string) => db.budgets.find((b) => b.categoryId === id)?.amount ?? 0
+  const manualFixed = db.fixedCosts.filter((f) => f.active && !f.autoBook)
 
   return (
     <div className="space-y-5 md:space-y-6">
@@ -115,10 +120,30 @@ export default function PlanTab() {
           <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe aktiv</span><Money v={p.income} className="font-medium" /></div>
         </Card>
 
-        <Card title="Fixkosten" action={<Button size="sm" variant="ghost" onClick={() => setEdit({ kind: 'fixed', name: '', amount: null, categoryId: expenseCats[0]?.id ?? 'cat-other', active: true })}>+ Fixkosten</Button>}>
+        <Card title="Fixkosten" action={<Button size="sm" variant="ghost" onClick={() => setEdit({ kind: 'fixed', name: '', amount: null, categoryId: expenseCats[0]?.id ?? 'cat-other', active: true, autoBook: true, dayOfMonth: 1 })}>+ Fixkosten</Button>}>
           {db.fixedCosts.map((f) => (
-            <Line key={f.id} title={f.name} sub={`${catName(f.categoryId)}${f.active ? '' : ' · pausiert'}`} amount={f.amount} muted={!f.active} onClick={() => setEdit({ kind: 'fixed', ...f })} />
+            <Line key={f.id} title={f.name} sub={`${catName(f.categoryId)}${!f.active ? ' · pausiert' : f.autoBook ? ` · ↻ automatisch am ${f.dayOfMonth ?? 1}.` : ' · nur geplant'}`} amount={f.amount} muted={!f.active} onClick={() => setEdit({ kind: 'fixed', ...f })} />
           ))}
+          {manualFixed.length > 0 && (
+            <div className="mt-3 rounded-xl border border-gold/30 bg-gold/5 p-3 text-[13px]">
+              <div className="text-ink-2">{manualFixed.length === 1 ? `„${manualFixed[0].name}“ wird` : `${manualFixed.length} Fixkosten werden`} noch nicht automatisch gebucht.</div>
+              <div className="mt-0.5 text-xs text-faint">Eingeschaltet trägt WEALTH sie jeden Monat selbst als Ausgabe ein (am 1., änderbar). Beim CSV-Import ersetzt die echte Bankbuchung sie automatisch.</div>
+              <Button
+                size="sm"
+                variant="primary"
+                className="mt-2"
+                onClick={() => {
+                  update((d) => {
+                    for (const f of d.fixedCosts) if (f.active && !f.autoBook) Object.assign(f, { autoBook: true, dayOfMonth: f.dayOfMonth ?? 1, bookedThrough: initialBookedThrough(d, f) })
+                  })
+                  const made = runRecurring()
+                  toast(made.length ? `Monatliche Buchung eingeschaltet – ${made.length} für diesen Monat eingetragen` : 'Monatliche Buchung eingeschaltet')
+                }}
+              >
+                Alle automatisch buchen
+              </Button>
+            </div>
+          )}
           <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe</span><Money v={p.fixed} className="font-medium" /></div>
         </Card>
 
@@ -139,15 +164,16 @@ export default function PlanTab() {
       </Grid>
 
       <Grid cols="lg:grid-cols-2">
-        <Card title="Kategorien" sub="Antippen zum Umbenennen" action={<Button size="sm" variant="ghost" onClick={() => setNewCat({ name: '', kind: 'expense' })}>+ Kategorie</Button>}>
+        <Card title="Kategorien" sub="Antippen zum Umbenennen oder um ein Budget festzulegen" action={<Button size="sm" variant="ghost" onClick={() => setNewCat({ name: '', kind: 'expense' })}>+ Kategorie</Button>}>
           <div className="flex flex-wrap gap-2">
             {db.categories.map((c) => {
               const used = db.transactions.some((t) => t.category === c.id) || db.budgets.some((b) => b.categoryId === c.id) || db.incomes.some((i) => i.categoryId === c.id) || db.fixedCosts.some((f) => f.categoryId === c.id)
               return (
                 <span key={c.id} className="inline-flex items-center rounded-full border border-line text-xs text-ink-2">
-                  <button className="inline-flex h-8 items-center gap-1.5 rounded-full pl-3 pr-2 hover:text-ink" onClick={() => setNewCat({ id: c.id, name: c.name, kind: c.kind })}>
+                  <button className="inline-flex h-8 items-center gap-1.5 rounded-full pl-3 pr-2 hover:text-ink" onClick={() => setNewCat({ id: c.id, name: c.name, kind: c.kind, budget: db.budgets.find((b) => b.categoryId === c.id)?.amount ?? null })}>
                     <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
                     {c.name}
+                    {budgetOf(c.id) > 0 && <span className="num text-faint"><Money v={budgetOf(c.id)} whole /></span>}
                     <span className="text-faint">{c.kind === 'income' ? '↑' : '↓'}</span>
                   </button>
                   {!used && (
@@ -190,7 +216,7 @@ export default function PlanTab() {
       <Sheet
         open={!!newCat}
         onClose={() => setNewCat(null)}
-        title={newCat?.id ? 'Kategorie umbenennen' : 'Neue Kategorie'}
+        title={newCat?.id ? 'Kategorie bearbeiten' : 'Neue Kategorie'}
         footer={
           <>
             <Button variant="ghost" onClick={() => setNewCat(null)}>Abbrechen</Button>
@@ -201,8 +227,10 @@ export default function PlanTab() {
                 const n = newCat!
                 update((d) => {
                   const ex = n.id && d.categories.find((x) => x.id === n.id)
+                  const id = ex ? ex.id : uid('cat-')
                   if (ex) ex.name = n.name.trim()
-                  else d.categories.push({ id: uid('cat-'), name: n.name.trim(), kind: n.kind, color: PALETTE[d.categories.length % PALETTE.length] })
+                  else d.categories.push({ id, name: n.name.trim(), kind: n.kind, color: PALETTE[d.categories.length % PALETTE.length] })
+                  if (n.kind === 'expense') setBudget(d, id, n.budget ?? null)
                 })
                 setNewCat(null)
               }}
@@ -220,6 +248,11 @@ export default function PlanTab() {
             <Field label="Art">
               <Select value={newCat.kind} disabled={!!newCat.id} onChange={(kind) => setNewCat({ ...newCat, kind })} options={[{ value: 'expense', label: 'Ausgabe' }, { value: 'income', label: 'Einnahme' }]} />
             </Field>
+            {newCat.kind === 'expense' && (
+              <Field label="Monatsbudget (optional)" hint="Leer lassen = kein Budget" className="sm:col-span-2">
+                <MoneyInput value={newCat.budget ?? null} onChange={(budget) => setNewCat({ ...newCat, budget })} />
+              </Field>
+            )}
           </div>
         )}
       </Sheet>
@@ -236,6 +269,7 @@ function ItemEditor({ initial, onClose, onDelete }: { initial: Edit; onClose: ()
   const budgetCats = cats.filter((c) => c.id === initial.categoryId || !db.budgets.some((b) => b.categoryId === c.id))
   const ok = (e.amount ?? 0) >= 0 && e.amount !== null && (e.kind === 'budget' || e.name.trim().length > 0)
   const title = { income: 'Einnahme', fixed: 'Fixkosten', budget: 'Budget' }[e.kind]
+  const payAccounts = db.accounts.filter((a) => !a.archived && !isDepot(a) && a.kind !== 'liability').map((a) => ({ value: a.id, label: a.name }))
   const save = () => {
     if (!ok) return
     const amount = round2(e.amount ?? 0)
@@ -246,9 +280,12 @@ function ItemEditor({ initial, onClose, onDelete }: { initial: Edit; onClose: ()
         if (i >= 0) d.incomes[i] = { ...d.incomes[i], ...v }
         else d.incomes.push(v)
       } else if (e.kind === 'fixed') {
-        const v = { id: e.id ?? uid('fix-'), name: e.name.trim(), amount, categoryId: e.categoryId, accountId: d.fixedCosts.find((x) => x.id === e.id)?.accountId ?? d.plan.sourceAccountId, active: e.active }
+        const prev = d.fixedCosts.find((x) => x.id === e.id)
+        const v: FixedCost = { ...prev, id: e.id ?? uid('fix-'), name: e.name.trim(), amount, categoryId: e.categoryId, accountId: e.accountId ?? prev?.accountId ?? d.plan.sourceAccountId, active: e.active, autoBook: !!e.autoBook, dayOfMonth: e.dayOfMonth ?? 1 }
+        // (re)starting automatic booking: begin with this month unless it is already recorded – never backfill
+        if (v.autoBook && v.active && (!prev || !prev.autoBook || !prev.active)) v.bookedThrough = initialBookedThrough(d, v)
         const i = d.fixedCosts.findIndex((x) => x.id === v.id)
-        if (i >= 0) d.fixedCosts[i] = { ...d.fixedCosts[i], ...v }
+        if (i >= 0) d.fixedCosts[i] = v
         else d.fixedCosts.push(v)
       } else {
         const v = { id: e.id ?? uid('bud-'), categoryId: e.categoryId, amount }
@@ -257,6 +294,10 @@ function ItemEditor({ initial, onClose, onDelete }: { initial: Edit; onClose: ()
         else d.budgets.push(v)
       }
     })
+    if (e.kind === 'fixed') {
+      const made = runRecurring()
+      if (made.length) toast(`${made[0].counterparty} für diesen Monat eingetragen`)
+    }
     const wasActive = initial.kind === 'income' && initial.active
     if (e.kind === 'income' && e.active && !wasActive && initial.id) toast('Einnahme aktiviert – Monatsplan und Sparplan aktualisiert')
     onClose()
@@ -273,7 +314,7 @@ function ItemEditor({ initial, onClose, onDelete }: { initial: Edit; onClose: ()
               Entfernen
             </Button>
           )}
-          <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
+          <Button variant="ghost" className={initial.id ? 'hidden sm:inline-flex' : ''} onClick={onClose}>Abbrechen</Button>
           <Button variant="primary" disabled={!ok} onClick={save}>Speichern</Button>
         </>
       }
@@ -303,7 +344,22 @@ function ItemEditor({ initial, onClose, onDelete }: { initial: Edit; onClose: ()
             {initial.kind === 'income' && !initial.active && e.active && initial.id && /minijob/i.test(initial.name) && <Note>Mit dem Minijob wird Phase 3 des Sparplans aktiv.</Note>}
           </>
         )}
-        {e.kind === 'fixed' && <Toggle checked={e.active} onChange={(active) => set({ active })} label="Aktiv" hint="Pausierte Fixkosten zählen nicht im Monatsplan." />}
+        {e.kind === 'fixed' && (
+          <>
+            <Toggle checked={!!e.autoBook} onChange={(autoBook) => set({ autoBook })} label="Jeden Monat automatisch buchen" hint="Trägt die Ausgabe jeden Monat am gewählten Tag selbst ein. Kommt die echte Buchung per CSV-Import, ersetzt sie die automatische." />
+            {e.autoBook && (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Am Tag">
+                  <Select value={String(e.dayOfMonth ?? 1)} onChange={(v) => set({ dayOfMonth: Number(v) })} options={[...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}.` })), { value: '31', label: 'Monatsende' }]} />
+                </Field>
+                <Field label="Von Konto">
+                  <Select value={e.accountId ?? db.plan.sourceAccountId} onChange={(accountId) => set({ accountId })} options={payAccounts} />
+                </Field>
+              </div>
+            )}
+            <Toggle checked={e.active} onChange={(active) => set({ active })} label="Aktiv" hint="Pausierte Fixkosten zählen nicht im Monatsplan und werden nicht gebucht." />
+          </>
+        )}
       </div>
     </Sheet>
   )

@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { useStore } from './db/store'
+import { runRecurring, useStore } from './db/store'
 import { StartScreen } from './pages/Lock'
 import { Shell } from './ui/Shell'
-import { Toaster } from './ui/kit'
+import { Toaster, toast } from './ui/kit'
 import { useRoute, type RouteId } from './ui/router'
 
 const pages: Record<RouteId, React.LazyExoticComponent<() => React.JSX.Element>> = {
@@ -24,6 +24,25 @@ function useFlushOnHide() {
   }, [])
 }
 
+/** Books due monthly fixed costs on start, when the app comes back to the foreground and hourly. */
+function useRecurring(active: boolean) {
+  useEffect(() => {
+    if (!active) return
+    const run = () => {
+      const made = runRecurring()
+      if (made.length) toast(made.length === 1 ? `Monatliche Buchung eingetragen: ${made[0].counterparty}` : `${made.length} monatliche Buchungen eingetragen`)
+    }
+    run()
+    const onVis = () => void (document.visibilityState === 'visible' && run())
+    document.addEventListener('visibilitychange', onVis)
+    const t = setInterval(run, 60 * 60 * 1000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      clearInterval(t)
+    }
+  }, [active])
+}
+
 export function App() {
   const status = useStore((s) => s.status)
   const { route } = useRoute()
@@ -37,6 +56,7 @@ export function App() {
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [])
   useFlushOnHide()
+  useRecurring(status === 'unlocked')
 
   if (status === 'loading') return <div className="min-h-dvh bg-bg" />
   if (status !== 'unlocked')

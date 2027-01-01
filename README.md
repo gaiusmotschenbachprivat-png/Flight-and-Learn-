@@ -5,7 +5,11 @@ Deutsch, Euro, Datumsformat TT.MM.JJJJ. Alle Daten bleiben lokal und verschlüss
 
 ## Funktionen
 
-Überall (Seitenleiste bzw. oben rechts auf dem Handy) gibt es **„+ Ausgabe“**: Betrag, Kategorie antippen, speichern – fertig.
+Überall (Seitenleiste bzw. oben rechts auf dem Handy) gibt es **„+ Ausgabe“**: Betrag, Kategorie antippen, speichern – fertig. Mit **„↻ Jeden Monat wiederholen“** wird daraus eine monatliche Buchung.
+
+**Monatliche Buchungen:** Fixkosten wie Miete oder Abos mit „Jeden Monat automatisch buchen“ trägt WEALTH am gewählten Tag selbst als Ausgabe ein (beim Öffnen der App, verpasste Monate werden nachgetragen, höchstens 24). Gelöschte Einzelbuchungen werden nicht neu angelegt, pausierte Fixkosten nicht nachgebucht. Kommt die echte Bankbuchung per CSV-Import (gleiches Konto, gleicher Betrag, ±7 Tage), ersetzt sie die automatische.
+
+**Budgets je Kategorie:** in der Ausgaben-Tabelle eine Kategorie antippen → „Budget festlegen“, oder unter Budget › Kategorien.
 
 | Bereich | Inhalt |
 | --- | --- |

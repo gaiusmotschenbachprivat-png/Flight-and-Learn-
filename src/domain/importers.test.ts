@@ -3,6 +3,8 @@ import { IDS, initialDB } from '../db/defaults'
 import { decodeBytes, detectDelimiter, findHeader, parseCSV, toCSV } from '../lib/csv'
 import { applyImport, autoMapping, buildCandidates, guessPreset } from './importers'
 import { totalsAt } from './wealth'
+import { bookRecurring, bookingDate, dueRecurring, initialBookedThrough } from './recurring'
+import { setBudget } from './budget'
 
 const db0 = () => initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 })
 
@@ -99,5 +101,59 @@ describe('exports', () => {
     expect(Object.keys(files)).toContain('xl/worksheets/sheet5.xml')
     expect(strFromU8(files['xl/workbook.xml'])).toContain('Vermögenshistorie')
     expect(table(db, 'transactions').rows).toHaveLength(6)
+  })
+})
+
+describe('monthly automatic bookings', () => {
+  it('books due months once, clamps the day and never recreates deleted bookings', () => {
+    const db = db0()
+    expect(dueRecurring(db, '2026-12-20')).toHaveLength(0) // setup month counts as booked
+    const made = bookRecurring(db, '2027-01-01')
+    expect(made.map((t) => t.counterparty).sort()).toEqual(['ChatGPT', 'Claude', 'Miete', 'Spotify'])
+    expect(made.find((t) => t.counterparty === 'Miete')).toMatchObject({ type: 'expense', amount: 570, date: '2027-01-01', category: 'cat-rent', accountId: IDS.giro, recurringId: 'fix-rent' })
+    expect(bookRecurring(db, '2027-01-15')).toHaveLength(0)
+    db.transactions = db.transactions.filter((t) => t.counterparty !== 'Spotify')
+    expect(bookRecurring(db, '2027-01-31')).toHaveLength(0)
+    // catch-up after a long break + day 31 clamped to February
+    const f = db.fixedCosts.find((x) => x.id === 'fix-rent')!
+    f.dayOfMonth = 31
+    const rent = bookRecurring(db, '2027-03-10').filter((t) => t.recurringId === 'fix-rent')
+    expect(rent.map((t) => t.date)).toEqual(['2027-02-28'])
+    // paused costs are not booked
+    db.fixedCosts.forEach((x) => (x.active = false))
+    expect(dueRecurring(db, '2027-06-01')).toHaveLength(0)
+  })
+  it('starts with this month unless the payment is already recorded', () => {
+    const db = db0()
+    const f = { id: 'fix-x', categoryId: 'cat-subs', amount: 9.99 }
+    expect(initialBookedThrough(db, f, '2027-01-10')).toBe('2026-12')
+    db.transactions.push({ id: 'm', type: 'expense', date: '2027-01-03', amount: 9.99, accountId: IDS.giro, category: 'cat-subs', createdAt: '' })
+    expect(initialBookedThrough(db, f, '2027-01-10')).toBe('2027-01')
+    expect(bookingDate('2027-02', 30)).toBe('2027-02-28')
+  })
+  it('lets the imported bank line replace the automatic booking', () => {
+    const db = db0()
+    bookRecurring(db, '2027-01-01')
+    const csv = SPK.split('\n')[0] + '\n"DE00";"03.01.27";"03.01.27";"FOLGELASTSCHRIFT";"Spotify P123";"";"";"";"";"";"";"Spotify AB";"SE00";"X";"-6,99";"EUR";"Umsatz gebucht"'
+    const { c } = run(csv, IDS.giro, db)
+    expect(c[0]).toMatchObject({ status: 'new', include: true })
+    expect(c[0].replaces).toBeTruthy()
+    applyImport(db, IDS.giro, c)
+    const spotify = db.transactions.filter((t) => t.type === 'expense' && t.amount === 6.99)
+    expect(spotify).toHaveLength(1)
+    expect(spotify[0].importHash).toBeTruthy()
+    expect(spotify[0].category).toBe('cat-subs')
+  })
+})
+
+describe('category budgets', () => {
+  it('sets, changes and removes a budget', () => {
+    const db = db0()
+    setBudget(db, 'cat-subs', 30)
+    expect(db.budgets.find((b) => b.categoryId === 'cat-subs')!.amount).toBe(30)
+    setBudget(db, 'cat-subs', 25.5)
+    expect(db.budgets.filter((b) => b.categoryId === 'cat-subs')).toHaveLength(1)
+    setBudget(db, 'cat-subs', null)
+    expect(db.budgets.some((b) => b.categoryId === 'cat-subs')).toBe(false)
   })
 })

@@ -121,10 +121,10 @@ export function initialDB(input: SetupInput): WealthDB {
     { id: IDS.minijob, name: 'Minijob', amount: 580, categoryId: 'cat-job', accountId: IDS.giro, active: false, note: 'Beginnt voraussichtlich in einigen Monaten – erst nach Aktivierung berücksichtigt.' },
   ]
   db.fixedCosts = [
-    { id: 'fix-rent', name: 'Miete', amount: 570, categoryId: 'cat-rent', accountId: IDS.giro, active: true },
-    { id: 'fix-spotify', name: 'Spotify', amount: 6.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true },
-    { id: 'fix-chatgpt', name: 'ChatGPT', amount: 7.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true },
-    { id: 'fix-claude', name: 'Claude', amount: 23, categoryId: 'cat-subs', accountId: IDS.giro, active: true },
+    { id: 'fix-rent', name: 'Miete', amount: 570, categoryId: 'cat-rent', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+    { id: 'fix-spotify', name: 'Spotify', amount: 6.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+    { id: 'fix-chatgpt', name: 'ChatGPT', amount: 7.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+    { id: 'fix-claude', name: 'Claude', amount: 23, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
   ]
   db.budgets = [
     { id: 'bud-food', categoryId: 'cat-food', amount: 150 },

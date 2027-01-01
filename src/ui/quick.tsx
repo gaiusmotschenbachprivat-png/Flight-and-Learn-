@@ -2,11 +2,12 @@
 import { useState, useSyncExternalStore } from 'react'
 import type { ID } from '../db/schema'
 import { update, useDB } from '../db/store'
-import { today } from '../lib/dates'
+import { monthKey, today } from '../lib/dates'
 import { round2 } from '../lib/format'
 import { uid } from '../lib/id'
 import { isDepot } from '../domain/ledger'
-import { Button, DateInput, Field, MoneyInput, Select, Sheet, TextInput, cx, toast } from './kit'
+import { Button, DateInput, Field, MoneyInput, Select, Sheet, TextInput, Toggle, cx, toast } from './kit'
+import { runRecurring } from '../db/store'
 
 export interface QuickDraft {
   categoryId?: ID
@@ -46,15 +47,24 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
   const [date, setDate] = useState(draft.date ?? today())
   const [note, setNote] = useState('')
   const [categoryId, setCategoryId] = useState(draft.categoryId ?? '')
+  const [monthly, setMonthly] = useState(false)
   const [accountId, setAccountId] = useState(accounts.find((a) => a.kind === 'checking')?.id ?? accounts[0]?.id ?? '')
   const ok = !!amount && amount > 0 && !!accountId && !!date && !!categoryId
   const save = (again: boolean) => {
     if (!ok) return
-    update((d) => void d.transactions.push({ id: uid('tx-'), type: 'expense', date, amount: round2(amount!), accountId, category: categoryId, note: note.trim() || undefined, createdAt: new Date().toISOString() }))
-    toast(`Eingetragen: ${cats.find((c) => c.id === categoryId)?.name ?? ''}`)
+    const catLabel = cats.find((c) => c.id === categoryId)?.name ?? ''
+    const name = note.trim() || catLabel
+    update((d) => {
+      const fixId = monthly ? uid('fix-') : undefined
+      if (fixId) d.fixedCosts.push({ id: fixId, name, amount: round2(amount!), categoryId, accountId, active: true, autoBook: true, dayOfMonth: Number(date.slice(8, 10)), bookedThrough: monthKey(date) })
+      d.transactions.push({ id: uid('tx-'), type: 'expense', date, amount: round2(amount!), accountId, category: categoryId, note: monthly ? undefined : note.trim() || undefined, counterparty: monthly ? name : undefined, recurringId: fixId, createdAt: new Date().toISOString() })
+    })
+    const caught = monthly ? runRecurring().length : 0
+    toast(monthly ? `„${name}“ wird jetzt jeden Monat am ${Number(date.slice(8, 10))}. eingetragen${caught ? ` (+${caught} nachgetragen)` : ''}` : `Eingetragen: ${catLabel}`)
     if (again) {
       setAmount(null)
       setNote('')
+      setMonthly(false)
     } else onClose()
   }
   return (
@@ -109,9 +119,12 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
             <Select value={accountId} onChange={setAccountId} options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
           </Field>
         </div>
-        <Field label="Wofür / Wo (optional)">
+        <Field label={monthly ? 'Name (z. B. Netflix, Miete)' : 'Wofür / Wo (optional)'}>
           <TextInput value={note} onChange={setNote} placeholder="z. B. Rewe, Tanken, Netflix" />
         </Field>
+        <div className="rounded-xl border border-line px-3 py-2">
+          <Toggle checked={monthly} onChange={setMonthly} label="↻ Jeden Monat wiederholen" hint={monthly ? `Wird ab jetzt jeden Monat am ${Number(date.slice(8, 10))}. automatisch eingetragen – z. B. Miete oder Abos. Stoppen unter Ausgaben › Budget › Fixkosten.` : 'Für Miete, Abos & Co. – dann musst du es nur einmal eintragen.'} />
+        </div>
         <button type="submit" className="hidden" />
       </form>
     </Sheet>

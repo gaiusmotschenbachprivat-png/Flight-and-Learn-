@@ -1,6 +1,7 @@
 // App state: startup status, the decrypted database in memory and autosave.
 import { create } from 'zustand'
-import type { WealthDB } from './schema'
+import type { Transaction, WealthDB } from './schema'
+import { bookRecurring, dueRecurring } from '../domain/recurring'
 import { createVault, openVault, saveVault, vaultMode, wipeAll, writeSnapshot, type Session } from './persistence'
 
 type Status = 'loading' | 'new' | 'unlocked' | 'error'
@@ -113,3 +114,12 @@ export function useDB(): WealthDB {
 }
 
 export const update = (recipe: (draft: WealthDB) => void) => useStore.getState().update(recipe)
+
+/** Books due monthly fixed costs (rent, subscriptions …). Returns what was booked. */
+export function runRecurring(): Transaction[] {
+  const db = useStore.getState().db
+  if (!db || dueRecurring(db).length === 0) return []
+  let made: Transaction[] = []
+  update((d) => void (made = bookRecurring(d)))
+  return made
+}

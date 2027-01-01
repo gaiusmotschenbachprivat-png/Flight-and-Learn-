@@ -132,6 +132,8 @@ export interface Transaction {
   importSource?: string
   /** booking created from the savings plan: `YYYY-MM:phaseId` */
   planKey?: string
+  /** booking created automatically from a monthly fixed cost (FixedCost id) */
+  recurringId?: ID
   createdAt: string
 }
 
@@ -165,6 +167,12 @@ export interface FixedCost {
   accountId: ID
   active: boolean
   note?: string
+  /** book an expense transaction automatically every month */
+  autoBook?: boolean
+  /** day of month for the automatic booking (1–31, clamped to the month's length) */
+  dayOfMonth?: number
+  /** last month (YYYY-MM) already booked automatically – later months are booked when due */
+  bookedThrough?: string
 }
 
 export interface Budget {
