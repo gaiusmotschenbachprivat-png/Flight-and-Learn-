@@ -21,6 +21,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
+  // LINGUA lives under /lingua/ with its own service worker – never cache it as the WEALTH shell
+  if (url.pathname.includes('/lingua/')) return
   // navigations: network first, fall back to cached shell (fresh deploys win when online)
   if (req.mode === 'navigate') {
     e.respondWith(

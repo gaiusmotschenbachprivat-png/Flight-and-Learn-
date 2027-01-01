@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#24272a"/><stop offset=".38" stop-color="#79818a"/><stop offset=".6" stop-color="#555c63"/><stop offset="1" stop-color="#1b1d1f"/></linearGradient>
+    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f2ea"/><stop offset="1" stop-color="#d9d1c3"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="#1c1814"/>
+  <path d="M96 470V200c0-60 30-92 90-92h140c60 0 90 32 90 92v270z" fill="#ebe3d3"/>
+  <text x="128" y="300" font-family="Courier New, monospace" font-size="58" font-weight="700" fill="#25221f">Hallo</text>
+  <rect x="300" y="306" width="30" height="5" fill="#e0322b"/>
+  <rect x="0" y="372" width="512" height="34" fill="url(#r)"/>
+  <rect x="226" y="350" width="152" height="78" rx="39" fill="url(#c)"/>
+  <circle cx="252" cy="389" r="7" fill="#5cc94f"/><circle cx="273" cy="389" r="7" fill="#4a1712"/><circle cx="294" cy="389" r="7" fill="#d49891"/>
+  <rect x="286" y="318" width="34" height="8" fill="#8a9096"/><rect x="300" y="322" width="5" height="28" fill="#8a9096"/>
+</svg>
