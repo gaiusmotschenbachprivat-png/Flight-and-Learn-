@@ -5,6 +5,7 @@ import { round2 } from '../lib/format'
 import { uid } from '../lib/id'
 import { isDepot } from './ledger'
 import { flowsBetween } from './wealth'
+import { dueInMonth, monthlyEquivalent } from './recurring'
 
 export interface MonthlyPlan {
   income: number
@@ -24,8 +25,8 @@ export function monthlyPlan(db: WealthDB): MonthlyPlan {
   const incomes = db.incomes.filter((i) => i.active)
   const fixed = db.fixedCosts.filter((f) => f.active)
   const cat = (id: string) => db.categories.find((c) => c.id === id)?.name ?? '—'
-  const income = round2(incomes.reduce((s, i) => s + i.amount, 0))
-  const fixedSum = round2(fixed.reduce((s, f) => s + f.amount, 0))
+  const income = round2(incomes.reduce((s, i) => s + monthlyEquivalent(i), 0))
+  const fixedSum = round2(fixed.reduce((s, f) => s + monthlyEquivalent(f), 0))
   const variable = round2(db.budgets.reduce((s, b) => s + b.amount, 0))
   const available = round2(income - fixedSum)
   const savings = round2(available - variable)
@@ -36,8 +37,8 @@ export function monthlyPlan(db: WealthDB): MonthlyPlan {
     variable,
     savings,
     savingsRate: income > 0 ? savings / income : 0,
-    incomes: incomes.map((i) => ({ id: i.id, name: i.name, amount: i.amount })),
-    fixedCosts: fixed.map((f) => ({ id: f.id, name: f.name, amount: f.amount })),
+    incomes: incomes.map((i) => ({ id: i.id, name: i.name, amount: monthlyEquivalent(i) })),
+    fixedCosts: fixed.map((f) => ({ id: f.id, name: f.name, amount: monthlyEquivalent(f) })),
     budgets: db.budgets.map((b) => ({ categoryId: b.categoryId, name: cat(b.categoryId), amount: b.amount })),
   }
 }
@@ -134,7 +135,7 @@ export function budgetVsActual(db: WealthDB, k: MonthKey, ref: ISODate = today()
   const daysInMonth = Number(monthEnd(k).slice(8, 10))
   const elapsed = k < monthKey(ref) ? daysInMonth : k > monthKey(ref) ? 0 : Number(ref.slice(8, 10))
   const fixedByCat: Record<string, number> = {}
-  for (const f of db.fixedCosts) if (f.active) fixedByCat[f.categoryId] = (fixedByCat[f.categoryId] ?? 0) + f.amount
+  for (const f of db.fixedCosts) if (f.active && dueInMonth(f, k)) fixedByCat[f.categoryId] = (fixedByCat[f.categoryId] ?? 0) + f.amount
   const budgetByCat: Record<string, number> = { ...fixedByCat }
   for (const b of db.budgets) budgetByCat[b.categoryId] = (budgetByCat[b.categoryId] ?? 0) + b.amount
   const cats = new Set([...Object.keys(budgetByCat), ...Object.keys(a.byCategory)])
@@ -223,7 +224,8 @@ export function expenseTable(db: WealthDB, months: MonthKey[]): ExpenseTable {
   for (const r of Object.values(items)) for (const list of Object.values(r)) list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt.localeCompare(a.createdAt)))
   const plan: Record<string, number> = {}
   for (const b of db.budgets) plan[b.categoryId] = round2((plan[b.categoryId] ?? 0) + b.amount)
-  for (const f of db.fixedCosts) if (f.active) plan[f.categoryId] = round2((plan[f.categoryId] ?? 0) + f.amount)
+  // with a single month: what is due in that month; otherwise the monthly average
+  for (const f of db.fixedCosts) if (f.active) plan[f.categoryId] = round2((plan[f.categoryId] ?? 0) + (months.length === 1 ? (dueInMonth(f, months[0]) ? f.amount : 0) : monthlyEquivalent(f)))
   const saveIds = new Set<string>(SAVE_ROWS.map((r) => r.id))
   const sumMonth = (k: MonthKey, save: boolean) => round2(Object.entries(cells).reduce((s, [id, m]) => (saveIds.has(id) === save ? s + (m[k] ?? 0) : s), 0))
   return {
@@ -247,7 +249,7 @@ export function expenseTable(db: WealthDB, months: MonthKey[]): ExpenseTable {
           } else varSpent += rowAmount(t)
         }
       }
-      const active = db.fixedCosts.filter((f) => f.active)
+      const active = db.fixedCosts.filter((f) => f.active && dueInMonth(f, k))
       const lines = active.map((f) => ({
         name: f.name,
         amount: f.amount,

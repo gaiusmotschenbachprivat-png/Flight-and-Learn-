@@ -114,23 +114,6 @@ export function initialDB(input: SetupInput): WealthDB {
     { id: 'val-deka-0', positionId: IDS.dekaFund, date: d, value: input.deka, source: 'setup' },
   ]
 
-  db.incomes = [
-    { id: 'inc-bafoeg', name: 'BAföG', amount: 855, categoryId: 'cat-bafoeg', accountId: IDS.giro, active: true },
-    { id: 'inc-kindergeld', name: 'Kindergeld', amount: 250, categoryId: 'cat-kindergeld', accountId: IDS.giro, active: true },
-    { id: 'inc-eltern', name: 'Unterstützung Eltern', amount: 200, categoryId: 'cat-eltern', accountId: IDS.giro, active: true },
-    { id: IDS.minijob, name: 'Minijob', amount: 580, categoryId: 'cat-job', accountId: IDS.giro, active: false, note: 'Beginnt voraussichtlich in einigen Monaten – erst nach Aktivierung berücksichtigt.' },
-  ]
-  db.fixedCosts = [
-    { id: 'fix-rent', name: 'Miete', amount: 570, categoryId: 'cat-rent', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
-    { id: 'fix-spotify', name: 'Spotify', amount: 6.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
-    { id: 'fix-chatgpt', name: 'ChatGPT', amount: 7.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
-    { id: 'fix-claude', name: 'Claude', amount: 23, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
-  ]
-  db.budgets = [
-    { id: 'bud-food', categoryId: 'cat-food', amount: 150 },
-    { id: 'bud-car', categoryId: 'cat-car', amount: 100 },
-    { id: 'bud-other', categoryId: 'cat-other', amount: 100 },
-  ]
   db.rules = [
     { id: 'rule-spotify', match: 'spotify', categoryId: 'cat-subs', type: 'expense' },
     { id: 'rule-openai', match: 'openai', categoryId: 'cat-subs', type: 'expense' },
@@ -249,6 +232,34 @@ export function initialDB(input: SetupInput): WealthDB {
     { institution: 'Trade Republic', amount: 800 },
     { institution: 'Deka', amount: 100 },
     { institution: 'Sparkasse', amount: 100 },
+  ]
+  return db
+}
+
+/** IDs of the incomes, fixed costs and budgets that earlier versions pre-filled. */
+export const SEED_IDS = ['inc-bafoeg', 'inc-kindergeld', 'inc-eltern', 'inc-minijob', 'fix-rent', 'fix-spotify', 'fix-chatgpt', 'fix-claude', 'bud-food', 'bud-car', 'bud-other']
+
+/**
+ * The monthly plan from the owner's original brief. New setups start empty (only what the user enters
+ * counts); this is used by the tests as a realistic example.
+ */
+export function withExamplePlan(db: WealthDB, d: ISODate): WealthDB {
+  db.incomes = [
+    { id: 'inc-bafoeg', name: 'BAföG', amount: 855, categoryId: 'cat-bafoeg', accountId: IDS.giro, active: true },
+    { id: 'inc-kindergeld', name: 'Kindergeld', amount: 250, categoryId: 'cat-kindergeld', accountId: IDS.giro, active: true },
+    { id: 'inc-eltern', name: 'Unterstützung Eltern', amount: 200, categoryId: 'cat-eltern', accountId: IDS.giro, active: true },
+    { id: IDS.minijob, name: 'Minijob', amount: 580, categoryId: 'cat-job', accountId: IDS.giro, active: false, note: 'Beginnt voraussichtlich in einigen Monaten – erst nach Aktivierung berücksichtigt.' },
+  ]
+  db.fixedCosts = [
+    { id: 'fix-rent', name: 'Miete', amount: 570, categoryId: 'cat-rent', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+    { id: 'fix-spotify', name: 'Spotify', amount: 6.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+    { id: 'fix-chatgpt', name: 'ChatGPT', amount: 7.99, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+    { id: 'fix-claude', name: 'Claude', amount: 23, categoryId: 'cat-subs', accountId: IDS.giro, active: true, autoBook: true, dayOfMonth: 1, bookedThrough: d.slice(0, 7) },
+  ]
+  db.budgets = [
+    { id: 'bud-food', categoryId: 'cat-food', amount: 150 },
+    { id: 'bud-car', categoryId: 'cat-car', amount: 100 },
+    { id: 'bud-other', categoryId: 'cat-other', amount: 100 },
   ]
   return db
 }

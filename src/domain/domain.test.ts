@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IDS, initialDB } from '../db/defaults'
+import { IDS, initialDB, withExamplePlan } from '../db/defaults'
 import type { Transaction, WealthDB } from '../db/schema'
 import { monthlyPlan, monthActual } from './budget'
 import { Ledger } from './ledger'
@@ -14,7 +14,7 @@ import { detectRecurring } from './analysis'
 import { buildReview } from './review'
 
 const D0 = '2026-12-01'
-const base = (): WealthDB => initialDB({ date: D0, giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 })
+const base = (): WealthDB => withExamplePlan(initialDB({ date: D0, giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 }), D0)
 let n = 0
 const tx = (p: Partial<Transaction> & Pick<Transaction, 'type' | 'amount' | 'accountId' | 'date'>): Transaction => ({ id: `t${n++}`, createdAt: `2026-01-01T00:00:${String(n % 60).padStart(2, '0')}Z`, ...p })
 
@@ -299,7 +299,7 @@ describe('setup values', () => {
 describe('expense table', () => {
   it('sums expenses per category and month, keeps invest/saving separate', async () => {
     const { expenseTable } = await import('./budget')
-    const db = structuredClone(initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 }))
+    const db = structuredClone(withExamplePlan(initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 }), '2026-12-01'))
     const base = { createdAt: '2026-12-01T00:00:00Z', accountId: 'acc-giro' }
     db.transactions.push(
       { ...base, id: 't1', type: 'expense', date: '2026-12-03', amount: 42.5, category: 'cat-food' },

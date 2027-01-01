@@ -159,7 +159,7 @@ function Setup() {
           </Field>
         </div>
         <Note className="mt-5">
-          Vorkonfiguriert: Einnahmen (BAföG, Kindergeld, Eltern), Fixkosten, Budgets, Sparplan-Phasen 0–3, Langfrist-Szenario, Ziele, Rücklagen und Kategorie-Regeln – genau wie in deiner Planung beschrieben.
+          Einnahmen und Ausgaben trägst du danach selbst unter Ausgaben › Regelmäßig ein – es zählt nur, was du einträgst. Vorbereitet sind Kategorien, Sparplan-Phasen, Ziele und Rücklagen.
         </Note>
         {err && <Note tone="neg" className="mt-3">{err}</Note>}
         <div className="mt-5 flex gap-2">

@@ -153,7 +153,7 @@ function QuickExpense({ draft, onClose }: { draft: QuickDraft; onClose: () => vo
         </Field>
         {monthly && (
           <div className="rounded-xl border border-gold/30 bg-gold/5 px-3 py-2.5 text-[12.5px] text-ink-2">
-            Wird ab jetzt <b>jeden Monat am {Number(date.slice(8, 10))}.</b> automatisch eingetragen (Tag = gewähltes Datum) und zählt als Fixkosten. Ändern oder stoppen unter Ausgaben › Budget › Fixkosten.
+            Wird ab jetzt <b>jeden Monat am {Number(date.slice(8, 10))}.</b> automatisch eingetragen (Tag = gewähltes Datum) Ändern oder stoppen unter Ausgaben › Regelmäßig.
           </div>
         )}
         <button type="submit" className="hidden" />

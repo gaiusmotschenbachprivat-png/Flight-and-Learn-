@@ -9,13 +9,14 @@ const Overview = lazy(() => import('./cashflow/Overview'))
 const Transactions = lazy(() => import('./cashflow/Transactions'))
 const ExpenseTable = lazy(() => import('./cashflow/ExpenseTable'))
 const PlanTab = lazy(() => import('./cashflow/Plan'))
+const Regular = lazy(() => import('./cashflow/Regular'))
 const SavingsRateCalc = lazy(() => import('./cashflow/Plan').then((m) => ({ default: m.SavingsRateCalc })))
 const Analysis = lazy(() => import('./cashflow/Analysis'))
 const Reserves = lazy(() => import('./cashflow/Reserves'))
 const Import = lazy(() => import('./cashflow/Import'))
 
 // 'analyse' is kept as an address and shows the evaluation tab
-const TABS = ['tabelle', 'buchungen', 'plan', 'uebersicht', 'analyse', 'ruecklagen', 'import'] as const
+const TABS = ['tabelle', 'regelmaessig', 'buchungen', 'plan', 'uebersicht', 'analyse', 'ruecklagen', 'import'] as const
 type Tab = (typeof TABS)[number]
 
 export default function Cashflow() {
@@ -43,6 +44,7 @@ export default function Cashflow() {
         onChange={setTab}
         tabs={[
           { value: 'tabelle', label: 'Ausgaben' },
+          { value: 'regelmaessig', label: 'Regelmäßig' },
           { value: 'buchungen', label: 'Buchungen', badge: unconfirmed },
           { value: 'plan', label: 'Budget' },
           { value: 'uebersicht', label: 'Auswertung' },
@@ -51,6 +53,7 @@ export default function Cashflow() {
       />
       <Suspense fallback={<div className="min-h-[40vh]" />}>
         {tab === 'tabelle' && <ExpenseTable onEditTx={setTx} />}
+        {tab === 'regelmaessig' && <Regular />}
         {tab === 'buchungen' && <Transactions onEdit={setTx} />}
         {(tab === 'plan' || tab === 'ruecklagen') && (
           <div className="space-y-5 md:space-y-6">

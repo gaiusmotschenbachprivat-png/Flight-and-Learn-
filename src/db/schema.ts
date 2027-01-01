@@ -157,6 +157,16 @@ export interface IncomeSource {
   expectedStart?: ISODate
   activatedAt?: ISODate
   note?: string
+  /** rhythm in months: 1 = monthly, 3 = quarterly, 6, 12 = yearly, 0 = once */
+  every?: number
+  /** first month (YYYY-MM) – anchor for the rhythm; the only month for one-off entries */
+  startMonth?: string
+  /** book a transaction automatically when due */
+  autoBook?: boolean
+  /** day of month (1–31, clamped to the month's length) */
+  dayOfMonth?: number
+  /** last month (YYYY-MM) already handled automatically – later months are booked when due */
+  bookedThrough?: string
 }
 
 export interface FixedCost {
@@ -167,11 +177,15 @@ export interface FixedCost {
   accountId: ID
   active: boolean
   note?: string
-  /** book an expense transaction automatically every month */
+  /** rhythm in months: 1 = monthly, 3 = quarterly, 6, 12 = yearly, 0 = once */
+  every?: number
+  /** first month (YYYY-MM) – anchor for the rhythm; the only month for one-off entries */
+  startMonth?: string
+  /** book a transaction automatically when due */
   autoBook?: boolean
-  /** day of month for the automatic booking (1–31, clamped to the month's length) */
+  /** day of month (1–31, clamped to the month's length) */
   dayOfMonth?: number
-  /** last month (YYYY-MM) already booked automatically – later months are booked when due */
+  /** last month (YYYY-MM) already handled automatically – later months are booked when due */
   bookedThrough?: string
 }
 
@@ -325,6 +339,8 @@ export interface Settings {
   /** backup reminder hidden until this date */
   backupSnoozeUntil?: string
   hideAmounts: boolean
+  /** the user decided about the entries WEALTH pre-filled (BAföG, Miete …) */
+  seedReviewed?: boolean
 }
 
 export interface ImportProfile {

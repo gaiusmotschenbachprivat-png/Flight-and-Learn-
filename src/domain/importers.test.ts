@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { IDS, initialDB } from '../db/defaults'
+import { IDS, initialDB, withExamplePlan } from '../db/defaults'
 import { decodeBytes, detectDelimiter, findHeader, parseCSV, toCSV } from '../lib/csv'
 import { applyImport, autoMapping, buildCandidates, guessPreset } from './importers'
 import { totalsAt } from './wealth'
-import { bookRecurring, bookingDate, dueRecurring, initialBookedThrough } from './recurring'
-import { expenseTable, setBudget } from './budget'
+import { bookRecurring, bookingDate, dueInMonth, dueRecurring, initialBookedThrough, monthlyEquivalent, rhythmLabel } from './recurring'
+import { round2 } from '../lib/format'
+import { expenseTable, monthlyPlan, setBudget } from './budget'
 
-const db0 = () => initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 })
+const db0 = () => withExamplePlan(initialDB({ date: '2026-12-01', giro: 550, trCash: 1150, trDepot: 0, deka: 350, currentAge: 21 }), '2026-12-01')
 
 const SPK = `"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
 "DE00";"03.12.26";"03.12.26";"FOLGELASTSCHRIFT";"Spotify P123";"";"";"";"";"";"";"Spotify AB";"SE00";"X";"-6,99";"EUR";"Umsatz gebucht"
@@ -169,5 +170,33 @@ describe('month breakdown', () => {
     expect(b.fixed.lines.every((l) => l.booked)).toBe(true)
     expect(b.variable).toEqual({ spent: 40, plan: 350 })
     expect(b.saved).toBe(250)
+  })
+})
+
+describe('regular incomes and expenses', () => {
+  it('books incomes and respects quarterly, yearly and one-off rhythms', () => {
+    const db = initialDB({ date: '2026-12-01', giro: 0, trCash: 0, trDepot: 0, deka: 0, currentAge: 21 })
+    expect(db.incomes).toHaveLength(0)
+    expect(db.fixedCosts).toHaveLength(0)
+    expect(db.budgets).toHaveLength(0)
+    db.incomes.push({ id: 'inc-b', name: 'BAföG', amount: 855, categoryId: 'cat-bafoeg', accountId: IDS.giro, active: true, autoBook: true, every: 1, startMonth: '2027-01', dayOfMonth: 1, bookedThrough: '2026-12' })
+    db.fixedCosts.push({ id: 'fix-q', name: 'GEZ', amount: 55.08, categoryId: 'cat-other', accountId: IDS.giro, active: true, autoBook: true, every: 3, startMonth: '2027-01', dayOfMonth: 15, bookedThrough: '2026-12' })
+    db.fixedCosts.push({ id: 'fix-y', name: 'Haftpflicht', amount: 60, categoryId: 'cat-other', accountId: IDS.giro, active: true, autoBook: true, every: 12, startMonth: '2027-03', dayOfMonth: 1, bookedThrough: '2027-02' })
+    db.fixedCosts.push({ id: 'fix-o', name: 'Umzug', amount: 300, categoryId: 'cat-other', accountId: IDS.giro, active: true, autoBook: true, every: 0, startMonth: '2027-02', dayOfMonth: 10, bookedThrough: '2027-01' })
+    const p = monthlyPlan(db)
+    expect(p.income).toBe(855)
+    expect(p.fixed).toBe(round2(55.08 / 3 + 60 / 12))
+    const made = bookRecurring(db, '2027-06-30').map((t) => `${t.date} ${t.counterparty} ${t.type}`)
+    expect(made).toEqual([
+      '2027-01-15 GEZ expense', '2027-04-15 GEZ expense',
+      '2027-03-01 Haftpflicht expense',
+      '2027-02-10 Umzug expense',
+      '2027-01-01 BAföG income', '2027-02-01 BAföG income', '2027-03-01 BAföG income', '2027-04-01 BAföG income', '2027-05-01 BAföG income', '2027-06-01 BAföG income',
+    ])
+    expect(bookRecurring(db, '2028-02-01').filter((t) => t.counterparty === 'Umzug')).toHaveLength(0)
+    expect(rhythmLabel({ every: 12, startMonth: '2027-03', dayOfMonth: 1 })).toBe('jährlich am 1. ab 03/2027')
+    expect(dueInMonth({ every: 3, startMonth: '2027-01' }, '2027-07')).toBe(true)
+    expect(dueInMonth({ every: 3, startMonth: '2027-01' }, '2027-08')).toBe(false)
+    expect(monthlyEquivalent({ amount: 120, every: 12, active: true })).toBe(10)
   })
 })

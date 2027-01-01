@@ -3,13 +3,13 @@ import { useState, type ReactNode } from 'react'
 import type { FixedCost, ID } from '../../db/schema'
 import { update, useDB } from '../../db/store'
 import { today } from '../../lib/dates'
-import { fmtDate, fmtPct, round2 } from '../../lib/format'
+import { fmtPct, round2 } from '../../lib/format'
 import { uid } from '../../lib/id'
 import { monthlyPlan, setBudget } from '../../domain/budget'
 import { initialBookedThrough } from '../../domain/recurring'
 import { isDepot } from '../../domain/ledger'
 import { runRecurring } from '../../db/store'
-import { Badge, Button, Card, DateInput, Field, Grid, IconButton, Money, MoneyInput, Note, Row, Select, Sheet, TextInput, Toggle, cx, toast, useConfirm } from '../../ui/kit'
+import { Button, Card, DateInput, Field, Grid, IconButton, Money, MoneyInput, Note, Row, Select, Sheet, TextInput, Toggle, cx, toast, useConfirm } from '../../ui/kit'
 
 const X = () => (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -82,77 +82,13 @@ export default function PlanTab() {
   const confirm = useConfirm()
   const [edit, setEdit] = useState<Edit | null>(null)
   const [newCat, setNewCat] = useState<{ id?: string; name: string; kind: 'income' | 'expense'; budget?: number | null } | null>(null)
-  const incomeCats = db.categories.filter((c) => c.kind === 'income')
   const expenseCats = db.categories.filter((c) => c.kind === 'expense')
   const catName = (id: string) => db.categories.find((c) => c.id === id)?.name ?? '—'
   const budgetOf = (id: string) => db.budgets.find((b) => b.categoryId === id)?.amount ?? 0
-  const dupFixed = db.fixedCosts.filter((f, i, all) => f.active && all.some((g, j) => j < i && g.active && g.categoryId === f.categoryId && Math.abs(g.amount - f.amount) < 0.01))
-  const manualFixed = db.fixedCosts.filter((f) => f.active && !f.autoBook)
 
   return (
     <div className="space-y-5 md:space-y-6">
-      <Card title="Monatsrechnung">
-        <Row label="Einnahmen (aktiv)"><Money v={p.income} /></Row>
-        <Row label="− Fixkosten"><Money v={-p.fixed} /></Row>
-        <Row label="− Variable Budgets"><Money v={-p.variable} /></Row>
-        <div className="mt-1 flex items-baseline justify-between border-t border-line-strong pt-3">
-          <span className="text-sm font-medium text-gold-soft">= Sparleistung pro Monat</span>
-          <span className="text-right">
-            <Money v={p.savings} className="text-lg font-semibold text-gold-soft" />
-            <span className="block text-xs text-faint">Sparquote {fmtPct(p.savingsRate)}</span>
-          </span>
-        </div>
-        <p className="mt-3 text-xs text-faint">Die Deka-Sparrate der Eltern läuft separat und ist hier bewusst nicht enthalten. Antippen zum Ändern.</p>
-      </Card>
-
-      <Grid cols="lg:grid-cols-3">
-        <Card title="Einnahmen" action={<Button size="sm" variant="ghost" onClick={() => setEdit({ kind: 'income', name: '', amount: null, categoryId: incomeCats[0]?.id ?? 'cat-income-other', active: true })}>+ Einnahme</Button>}>
-          {db.incomes.map((i) => (
-            <Line
-              key={i.id}
-              title={i.name}
-              sub={i.active ? [catName(i.categoryId) !== i.name && catName(i.categoryId), i.activatedAt && `seit ${fmtDate(i.activatedAt)}`].filter(Boolean).join(' · ') || undefined : 'zählt noch nicht im Plan'}
-              badge={!i.active ? <Badge tone="warn">geplant</Badge> : undefined}
-              amount={i.amount}
-              muted={!i.active}
-              onClick={() => setEdit({ kind: 'income', ...i })}
-            />
-          ))}
-          <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe aktiv</span><Money v={p.income} className="font-medium" /></div>
-        </Card>
-
-        <Card title="Fixkosten" action={<Button size="sm" variant="ghost" onClick={() => setEdit({ kind: 'fixed', name: '', amount: null, categoryId: expenseCats[0]?.id ?? 'cat-other', active: true, autoBook: true, dayOfMonth: 1 })}>+ Fixkosten</Button>}>
-          {db.fixedCosts.map((f) => (
-            <Line key={f.id} title={f.name} sub={`${catName(f.categoryId)}${!f.active ? ' · pausiert' : f.autoBook ? ` · ↻ automatisch am ${f.dayOfMonth ?? 1}.` : ' · nur geplant'}`} amount={f.amount} muted={!f.active} onClick={() => setEdit({ kind: 'fixed', ...f })} />
-          ))}
-          {dupFixed.length > 0 && (
-            <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-[13px] text-ink-2">
-              Möglicherweise doppelt: {dupFixed.map((f) => `„${f.name}“`).join(', ')} – gleiche Kategorie und gleicher Betrag. Den überzähligen Eintrag antippen und „Entfernen“.
-            </div>
-          )}
-          {manualFixed.length > 0 && (
-            <div className="mt-3 rounded-xl border border-gold/30 bg-gold/5 p-3 text-[13px]">
-              <div className="text-ink-2">{manualFixed.length === 1 ? `„${manualFixed[0].name}“ wird` : `${manualFixed.length} Fixkosten werden`} noch nicht automatisch gebucht.</div>
-              <div className="mt-0.5 text-xs text-faint">Eingeschaltet trägt WEALTH sie jeden Monat selbst als Ausgabe ein (am 1., änderbar). Beim CSV-Import ersetzt die echte Bankbuchung sie automatisch.</div>
-              <Button
-                size="sm"
-                variant="primary"
-                className="mt-2"
-                onClick={() => {
-                  update((d) => {
-                    for (const f of d.fixedCosts) if (f.active && !f.autoBook) Object.assign(f, { autoBook: true, dayOfMonth: f.dayOfMonth ?? 1, bookedThrough: initialBookedThrough(d, f) })
-                  })
-                  const made = runRecurring()
-                  toast(made.length ? `Monatliche Buchung eingeschaltet – ${made.length} für diesen Monat eingetragen` : 'Monatliche Buchung eingeschaltet')
-                }}
-              >
-                Alle automatisch buchen
-              </Button>
-            </div>
-          )}
-          <div className="mt-2 flex justify-between text-sm"><span className="text-muted">Summe</span><Money v={p.fixed} className="font-medium" /></div>
-        </Card>
-
+      <Grid cols="lg:grid-cols-2">
         <Card
           title="Variable Budgets"
           sub="Was du pro Monat für Alltag ausgeben willst"

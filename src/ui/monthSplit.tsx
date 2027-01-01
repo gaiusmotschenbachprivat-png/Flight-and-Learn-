@@ -38,7 +38,7 @@ export function MonthSplit({ b, investPlan }: { b: MonthBreakdown; investPlan: n
   return (
     <div>
       <div className="divide-y divide-line">
-        <Part title="Fixkosten" sub="Miete, Abos & Co. – jeden Monat gleich" spent={b.fixed.spent} plan={b.fixed.plan}>
+        <Part title="Regelmäßige Ausgaben" sub="Miete, Abos & Co. – was du unter „Regelmäßig“ eingetragen hast" spent={b.fixed.spent} plan={b.fixed.plan}>
           {b.fixed.lines.length > 0 && (
             <>
               <button className="mt-1 text-[12px] text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => setShowFixed((v) => !v)} aria-expanded={showFixed}>

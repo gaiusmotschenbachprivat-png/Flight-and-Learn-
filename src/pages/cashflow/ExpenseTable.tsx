@@ -66,13 +66,14 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
     openQuickExpense({ categoryId: rowId, date })
   }
   const remove = (t: Transaction) =>
-    confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?${t.recurringId ? ' Die monatliche Buchung selbst läuft weiter (stoppen unter Budget › Fixkosten).' : ''}`, () => {
+    confirm.ask(`Eintrag „${t.note || t.counterparty || catName(t.category ?? '')}“ über ${t.amount.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })} löschen?${t.recurringId ? ' Die monatliche Buchung selbst läuft weiter (stoppen unter Ausgaben › Regelmäßig).' : ''}`, () => {
       update((d) => void (d.transactions = d.transactions.filter((x) => x.id !== t.id)))
       toast('Eintrag gelöscht')
     })
 
   const investPlan = useMemo(() => allocationFor(db, realContext(db)).total, [db])
-  const autoCount = db.fixedCosts.filter((f) => f.active && f.autoBook).length
+  const regular = [...db.incomes, ...db.fixedCosts].filter((f) => f.active)
+  const autoCount = regular.length
   const monthTotal = table.monthExpenses(k)
   const yearTotal = round2(months.reduce((s, m) => s + table.monthExpenses(m), 0))
   const passed = months.filter((m) => m <= monthKey(today())).length || 1
@@ -134,7 +135,7 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 pt-2 text-[12.5px]">
                 <span className="text-faint">
                   {budget ? <>Budget <Money v={budget} /> / Monat</> : 'Kein Budget festgelegt'}
-                  {fixedHere > 0 && <> · Fixkosten <Money v={fixedHere} /></>}
+                  {fixedHere > 0 && <> · regelmäßig <Money v={fixedHere} /></>}
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => setBudgetFor(id)}>
                   {budget ? 'Budget ändern' : '+ Budget festlegen'}
@@ -173,10 +174,10 @@ export default function ExpenseTable({ onEditTx }: { onEditTx: (t: TxDraft) => v
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" onClick={() => openQuickExpense({ monthly: true, date: defaultDate(k) })}>↻ Monatliche Ausgabe einrichten</Button>
             </div>
-            <button className="mt-2 flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left text-[13px] hover:bg-surface-2" onClick={() => go('cashflow', 'plan')}>
+            <button className="mt-2 flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left text-[13px] hover:bg-surface-2" onClick={() => go('cashflow', 'regelmaessig')}>
               <span className="min-w-0">
-                <span className="block text-ink-2"><span className="text-gold">↻</span> Monatliche Buchungen ({autoCount})</span>
-                <span className="block truncate text-xs text-faint">{autoCount ? db.fixedCosts.filter((f) => f.active && f.autoBook).map((f) => f.name).join(', ') : 'Miete, Abos & Co. automatisch jeden Monat eintragen'}</span>
+                <span className="block text-ink-2"><span className="text-gold">↻</span> Regelmäßige Einnahmen & Ausgaben ({autoCount})</span>
+                <span className="block truncate text-xs text-faint">{autoCount ? regular.map((f) => f.name).join(', ') : 'BAföG, Gehalt, Miete, Abos … einmal anlegen, wann und wie oft'}</span>
               </span>
               <span className="shrink-0 text-faint">Verwalten ›</span>
             </button>
